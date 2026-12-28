@@ -1,167 +1,511 @@
-<!doctype html>
-<html lang="de">
+<!DOCTYPE html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chargee</title>
-<style>
-.st {
-  margin-top: -1.2em;
-  margin-bottom: 1em;
-}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+  <title>Chargee</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-.hint {
-  margin-top: 2em;
-  /* margin-bottom: 1em; */
-}
-
-.pf h3 {
-  margin: 1em 0 0.5em;
-}
-
-.pf fieldset {
-  margin: 0;
-  padding: 0.35em 0 0.75em;
-  border: 0;
-}
-
-.pf label {
-  margin: 0.5em 0 0.2em;
-}
-
-.pf input,
-.pf select,
-.pf textarea {
-  padding: 0.5em 0.6em;
-  display: inline-block;
-  border: 1px solid #ccc;
-  box-shadow: inset 0 1px 3px #ddd;
-  border-radius: 4px;
-  vertical-align: middle;
-  box-sizing: border-box;
-  min-width: 24em;
-}
-.pf select {
-  height: 2.25em;
-  border: 1px solid #ccc;
-  background-color: white;
-}
-
-.pf input:focus,
-.pf select:focus,
-.pf textarea:focus {
-  outline: 0;
-  border-color: #129FEA;
-}
-
-.pf input:invalid {
-    color: #b94a48;
-    border-color: #e9322d;
-}
-
-.pfa input,
-.pfa textarea,
-.pfa select,
-.pfa {
-  display: inline-block;
-  *display: inline;
-  *zoom: 1;
-  vertical-align: middle;
-}
-.pfa textarea {
-  vertical-align: top;
-}
-
-.pfa .pcg {
-  margin-bottom: 0.5em;
-}
-.pfa .pcg label {
-  text-align: right;
-  display: inline-block;
-  vertical-align: middle;
-  width: 10em;
-  margin: 0 1em 0 0;
-}
-.pfa .pc {
-  margin: 1.5em 0 0 11em;
-}
-</style>
-</head>
-
-<body>
-<h2>Chargee (ABL eMH1)</h2>
-<div class="st"><i>by minlux</i></div>
-<div class="pf pfa">
-  <fieldset>
-    <h3>Gerät</h3>
-    <div class="pcg">
-      <label>Name</label>
-      <span id="name">-</span>
-    </div>
-    <div class="pcg">
-      <label>Version</label>
-      <span id="version">-</span>
-    </div>
-    <h3>WLAN</h3>
-    <div class="pcg">
-      <label for="ssid">SSID</label>
-      <input id="ssid" type="text" placeholder="Name des WLANs (2,4 GHz)">
-    </div>
-    <div class="pcg">
-      <label for="password">Passwort</label>
-      <input id="password" type="text" placeholder="WLAN-Passwort" autocomplete="off">
-    </div>
-    <div class="pc">
-      <button onclick="submit()">Speichern</button>
-      <button onclick="restart()">Neustart</button>
-    </div>
-  </fieldset>
-</div>
-<script>
-  function $(id) { return document.getElementById(id); }
-
-  function request(method, url, body, onok) {
-    let ajax = new XMLHttpRequest();
-    ajax.open(method, url);
-    ajax.onload = function() {
-      if (ajax.status == 200) {
-        onok(ajax.responseText);
-      } else {
-        alert('Fehler ' + ajax.status + ': ' + ajax.responseText);
-      }
-    };
-    ajax.send(body);
-  }
-
-  function load() {
-    request('GET', '/sysinfo', null, function(text) {
-      let info = JSON.parse(text);
-      $('name').textContent = info.name;
-      $('version').textContent = info.version;
-      if (info.wifi && info.wifi.ssid) $('ssid').placeholder = info.wifi.ssid + ' (leer: unverändert)';
-    });
-  }
-
-  function submit() {
-    let credentials = {};
-    let ssid = $('ssid').value;
-    let password = $('password').value;
-    if (ssid) credentials['ssid'] = ssid;
-    if (password) credentials['password'] = password;
-    if (Object.keys(credentials).length == 0) {
-      alert('Nichts eingegeben.');
-      return;
+    :root {
+      --bg:     #0f1117;
+      --card:   #1c1f2b;
+      --border: #252a3a;
+      --text:   #e8eaf0;
+      --muted:  #7a8499;
+      --stop:   #e53935;
+      --mid:    #f57c00;
+      --go:     #2e7d32;
+      --blue:   #1565c0;
+      --gray:   #37404f;
+      --r:      12px;
     }
-    request('PUT', '/credentials', JSON.stringify(credentials), function() {
-      alert('Gespeichert. Die WLAN-Zugangsdaten gelten nach dem Neustart.');
-    });
-  }
 
-  function restart() {
-    request('GET', '/reset', null, function() { alert('Gerät startet neu.'); });
-  }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 16px;
+      line-height: 1.4;
+      padding: 20px 16px 40px;
+      max-width: 480px;
+      margin: 0 auto;
+    }
 
-  load();
-</script>
+    header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+
+    header svg { flex-shrink: 0; }
+
+    header h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -.2px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+
+    .card-title {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .9px;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      flex: 1;
+      padding: 18px 6px;
+      border: none;
+      border-radius: 10px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #fff;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition: filter .12s, transform .1s;
+    }
+
+    button:active { filter: brightness(.82); transform: scale(.97); }
+
+    .btn-stop { background: var(--stop); }
+    .btn-mid  { background: var(--mid);  }
+    .btn-go   { background: var(--go);   }
+    .btn-set  { background: var(--blue); }
+    .btn-clr  { background: var(--gray); font-weight: 600; }
+
+    .shortcuts {
+      display: flex;
+      gap: 6px;
+      margin-top: 7px;
+    }
+
+    .shortcuts button {
+      flex: 1;
+      padding: 8px 4px;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: #13161f;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .shortcuts button:active { filter: brightness(1.4); transform: scale(.97); }
+
+    .field { margin-bottom: 12px; }
+
+    .field label {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .field input[type="datetime-local"],
+    .field input[type="text"] {
+      width: 100%;
+      padding: 13px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #13161f;
+      color: var(--text);
+      font-size: 0.97rem;
+      outline: none;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+
+    .field input[type="datetime-local"]:focus,
+    .field input[type="text"]:focus {
+      border-color: var(--blue);
+    }
+
+    /* datetime picker icon tint for dark bg */
+    ::-webkit-calendar-picker-indicator { filter: invert(.7); cursor: pointer; }
+
+    /* Status card */
+    .status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .stat {
+      background: #13161f;
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .stat-label {
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .7px;
+      margin-bottom: 5px;
+    }
+
+    .stat-value {
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    .stat-value.connected    { color: #4caf50; }
+    .stat-value.disconnected { color: var(--muted); }
+
+    .stat.full { grid-column: 1 / -1; }
+
+    .stat-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .dot.on  { background: #4caf50; box-shadow: 0 0 6px #4caf5088; }
+    .dot.off { background: var(--muted); }
+
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      padding: 4px 0;
+    }
+    .info-row span:first-child { color: var(--muted); }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(72px);
+      background: #262c3e;
+      color: var(--text);
+      padding: 11px 20px 11px 16px;
+      border-radius: 24px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: transform .28s cubic-bezier(.4,0,.2,1), opacity .28s;
+      white-space: nowrap;
+      max-width: calc(100vw - 32px);
+      text-align: center;
+      z-index: 100;
+      border-left: 4px solid transparent;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #toast.ok   { border-left-color: var(--go);   }
+    #toast.err  { border-left-color: var(--stop);  }
+    #toast.warn { border-left-color: var(--mid);   }
+  </style>
+</head>
+<body>
+
+  <header>
+    <!-- lightning bolt icon, inline SVG — zero external dependency -->
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+    </svg>
+    <h1>Chargee</h1>
+  </header>
+
+  <div class="card" id="status-card">
+    <div class="card-title">Status</div>
+    <div class="status-grid">
+      <div class="stat">
+        <div class="stat-label">Vehicle</div>
+        <div class="stat-value" id="s-vehicle">&mdash;</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Charge Current</div>
+        <div class="stat-value" id="s-amps">&mdash;</div>
+      </div>
+      <div class="stat full">
+        <div class="stat-label">Timer</div>
+        <div class="stat-value" id="s-timer-state">&mdash;</div>
+        <div class="stat-sub"  id="s-timer-detail"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Manual Control</div>
+    <div class="btn-row">
+      <button class="btn-stop" onclick="charge(0)">0 A</button>
+      <button class="btn-mid"  onclick="charge(8)">8 A</button>
+      <button class="btn-go"   onclick="charge(16)">16 A</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Charge Timer &mdash; 16 A</div>
+    <div class="field">
+      <label>Start</label>
+      <input type="datetime-local" id="t-start">
+      <div class="shortcuts">
+        <button onclick="setStart(0)">Now</button>
+        <button onclick="setStart(1)">0:00</button>
+        <button onclick="setStart(2)">10:00</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Stop</label>
+      <input type="datetime-local" id="t-stop">
+      <div class="shortcuts">
+        <button onclick="shiftStop(3)">+3h</button>
+        <button onclick="shiftStop(6)">+6h</button>
+        <button onclick="shiftStop(9)">+9h</button>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn-set" onclick="setTimer()">Set Timer</button>
+      <button class="btn-clr" onclick="clearTimer()">Clear Timer</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Device</div>
+    <div class="info-row"><span>Name</span><span id="d-name">&mdash;</span></div>
+    <div class="info-row"><span>Version</span><span id="d-version">&mdash;</span></div>
+    <div class="info-row"><span>WLAN</span><span id="d-wifi">&mdash;</span></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">WLAN</div>
+    <div class="field">
+      <label>SSID (2.4 GHz)</label>
+      <input type="text" id="w-ssid" placeholder="Name of the WLAN">
+    </div>
+    <div class="field">
+      <label>Password</label>
+      <input type="text" id="w-password" placeholder="WLAN password" autocomplete="off">
+    </div>
+    <div class="btn-row">
+      <button class="btn-set" onclick="saveWifi()">Save</button>
+      <button class="btn-clr" onclick="restart()">Restart</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    // --- Datetime helpers ---
+
+    var pad = function (n) { return String(n).padStart(2, '0'); };
+    var fmtDt = function (d) {
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+           + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    };
+
+    function setStart(preset) {
+      var d = new Date();
+      if (preset === 1) {
+        d.setHours(0, 0, 0, 0);
+        if (d <= new Date()) d.setDate(d.getDate() + 1);      // already past → tomorrow
+      } else if (preset === 2) {
+        d.setHours(10, 0, 0, 0);
+        if (d <= new Date()) d.setDate(d.getDate() + 1);      // already past → tomorrow
+      } else {
+        d.setSeconds(0, 0);                                    // Now
+      }
+      var startEl = document.getElementById('t-start');
+      startEl.value = fmtDt(d);
+      startEl.dispatchEvent(new Event('change'));              // trigger stop auto-update
+    }
+
+    function shiftStop(hours) {
+      var s = new Date(document.getElementById('t-start').value);
+      if (isNaN(s)) return;
+      document.getElementById('t-stop').value = fmtDt(new Date(s.getTime() + hours * 3600000));
+    }
+
+    // Pre-fill inputs: start = now (rounded to next minute), stop = +6 h
+    (function () {
+      var now = new Date();
+      now.setSeconds(0, 0);
+      document.getElementById('t-start').value = fmtDt(now);
+      document.getElementById('t-stop').value  = fmtDt(new Date(now.getTime() + 6 * 3600000));
+
+      document.getElementById('t-start').addEventListener('change', function () {
+        var s = new Date(this.value);
+        if (!isNaN(s)) {
+          document.getElementById('t-stop').value = fmtDt(new Date(s.getTime() + 6 * 3600000));
+        }
+      });
+    })();
+
+    // --- Status polling ---
+
+    function fmtTime(unix) {
+      var d = new Date(unix * 1000);
+      var pad = function (n) { return String(n).padStart(2, '0'); };
+      return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '. '
+           + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function updateStatus() {
+      fetch('/evcc/status')
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(function (d) {
+          // Vehicle
+          var vEl = document.getElementById('s-vehicle');
+          if (d.ev_connected) {
+            vEl.innerHTML = '<span class="dot on"></span>Connected';
+            vEl.className = 'stat-value connected';
+          } else {
+            vEl.innerHTML = '<span class="dot off"></span>Not connected';
+            vEl.className = 'stat-value disconnected';
+          }
+
+          // Charge current
+          var aEl = document.getElementById('s-amps');
+          aEl.textContent = (d.amps > 0) ? d.amps + ' A' : 'Off';
+          aEl.className   = 'stat-value' + (d.amps > 0 ? ' connected' : '');
+
+          // Timer
+          var ts = document.getElementById('s-timer-state');
+          var td = document.getElementById('s-timer-detail');
+          if (d.timer && d.timer.state) {
+            ts.innerHTML  = '<span class="dot on"></span>Armed &mdash; ' + d.timer.amps + ' A';
+            ts.className  = 'stat-value connected';
+            td.textContent = fmtTime(d.timer.start) + '  \u2192  ' + fmtTime(d.timer.stop);
+          } else {
+            ts.innerHTML  = '<span class="dot off"></span>No timer';
+            ts.className  = 'stat-value disconnected';
+            td.textContent = '';
+          }
+        })
+        .catch(function () {
+          ['s-vehicle', 's-amps', 's-timer-state'].forEach(function (id) {
+            document.getElementById(id).textContent = 'n/a';
+          });
+          document.getElementById('s-timer-detail').textContent = '';
+        });
+    }
+
+    updateStatus();
+    setInterval(updateStatus, 5000);
+
+    // --- Manual control ---
+
+    function charge(amps) {
+      fetch('/evcc/charge?amps=' + amps)
+        .then(function (r) {
+          if (r.ok) { toast('ok', 'Charge current set to ' + amps + ' A'); updateStatus(); }
+          else        toast('err', 'Error ' + r.status);
+        })
+        .catch(function () { toast('err', 'Request failed'); });
+    }
+
+    // --- Timer control ---
+
+    function setTimer() {
+      var s = document.getElementById('t-start').value;
+      var e = document.getElementById('t-stop').value;
+      if (!s || !e) { toast('warn', 'Please set start and stop time'); return; }
+      var start = Math.floor(new Date(s).getTime() / 1000);
+      var stop  = Math.floor(new Date(e).getTime() / 1000);
+      if (isNaN(start) || isNaN(stop)) { toast('warn', 'Invalid date/time'); return; }
+      if (stop <= start) { toast('warn', 'Stop must be after start'); return; }
+      putTimer({ amps: 16, start: start, stop: stop });
+    }
+
+    function clearTimer() {
+      putTimer({ amps: 0 });
+    }
+
+    function putTimer(body) {
+      fetch('/evcc/timer', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      })
+        .then(function (r) {
+          if (r.ok) { toast('ok', body.amps ? 'Timer set' : 'Timer cleared'); updateStatus(); }
+          else        toast('err', 'Error ' + r.status);
+        })
+        .catch(function () { toast('err', 'Request failed'); });
+    }
+
+    // --- Device and WLAN (system API, as smartmeter-esp01) ---
+
+    function updateDevice() {
+      fetch('/sysinfo')
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(function (d) {
+          document.getElementById('d-name').textContent = d.name;
+          document.getElementById('d-version').textContent = d.version;
+          var w = d.wifi || {};
+          document.getElementById('d-wifi').textContent = w.ssid ? (w.ssid + ' (' + w.rssi + ' dBm)') : 'not connected';
+          if (w.ssid) document.getElementById('w-ssid').placeholder = w.ssid + ' (empty: unchanged)';
+        })
+        .catch(function () {});
+    }
+
+    function saveWifi() {
+      var credentials = {};
+      var ssid = document.getElementById('w-ssid').value;
+      var password = document.getElementById('w-password').value;
+      if (ssid) credentials.ssid = ssid;
+      if (password) credentials.password = password;
+      if (!ssid && !password) { toast('warn', 'Nothing entered'); return; }
+      fetch('/credentials', { method: 'PUT', body: JSON.stringify(credentials) })
+        .then(function (r) {
+          if (r.ok) { toast('ok', 'Saved, valid after restart'); return; }
+          return r.text().then(function (t) { toast('err', 'Error ' + r.status + (t ? ': ' + t : '')); });
+        })
+        .catch(function () { toast('err', 'Request failed'); });
+    }
+
+    function restart() {
+      fetch('/reset')
+        .then(function (r) { toast(r.ok ? 'ok' : 'err', r.ok ? 'Restarting...' : 'Error ' + r.status); })
+        .catch(function () { toast('err', 'Request failed'); });
+    }
+
+    updateDevice();
+
+    // --- Toast ---
+
+    var toastTid;
+    function toast(type, msg) {
+      var el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'show ' + type;
+      clearTimeout(toastTid);
+      toastTid = setTimeout(function () {
+        el.className = el.className.replace('show', '').trim();
+      }, 3000);
+    }
+  </script>
+
 </body>
 </html>

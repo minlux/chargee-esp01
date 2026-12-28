@@ -286,10 +286,15 @@ Alle chargee-Felder bleiben, auch `duty_cylce` (sic). Neu ist das korrekt geschr
 
 ## 8. Weboberfläche
 
-`html/index.html` → `main/index_htmlz.c` (wie smartmeter). Inhalt: WLAN-Einrichtung (im
-Onboarding), Status der Wallbox (Zustand, Ströme, Leistung), Ladestrom setzen, Pause und
-Fortsetzen, Grenze `max_amps`/`max_power_w`. Die Teile aus `chargee/app/index.html` (Status,
-Ladestrom, Timer) werden übernommen.
+`html/index.html` → `main/index_htmlz.c` (wie smartmeter, deflate-komprimiert, ≈ 4 KB).
+**Basis ist die Seite von chargee** (`chargee/app/index.html`, englisch, dunkles Design):
+Status (Fahrzeug, Ladestrom, Timer), Tasten 0/8/16 A, Ladetimer mit 16 A. Seit M1 kommen
+dazu eine Karte „Device“ (Name, Version, WLAN aus `/sysinfo`) und eine Karte „WLAN“
+(`PUT /credentials`, Neustart). Die Wallbox-Karten zeigen bis M3 „n/a“, weil es `/evcc/*` noch
+nicht gibt; im Onboarding bleibt das so.
+
+Erweiterungen in M4: Phasenströme und Leistung, Pause/Fortsetzen, Grenze
+`max_amps`/`max_power_w`.
 
 ## 9. evcc
 

@@ -142,7 +142,7 @@ Siehe [doc/openapi.yaml](doc/openapi.yaml). Ansehen mit `doc/serve.sh` und dann
 
 | Methode | Pfad | Funktion |
 |---|---|---|
-| GET | `/` | Einrichtungsseite |
+| GET | `/` | Webseite (Wallbox, Gerät, WLAN) |
 | GET | `/sysinfo` | Version, Name, Chip, Heap, WLAN |
 | GET | `/reset` | Neustart |
 | PUT/DELETE | `/credentials` | WLAN-Zugangsdaten |
@@ -151,9 +151,12 @@ Siehe [doc/openapi.yaml](doc/openapi.yaml). Ansehen mit `doc/serve.sh` und dann
 
 Die Wallbox-Endpunkte (`/evcc/*`) kommen mit M2 bis M4 dazu, siehe [PLAN.md](PLAN.md).
 
-## Webseite ändern
+## Webseite
 
-`html/index.html` bearbeiten, dann `html/convert.sh` ausführen. Das erzeugt
+Unter `http://<ip>/` (im Onboarding `http://192.168.4.1/`): die Seite von chargee (Status,
+Ladestrom, Timer; die Wallbox-Teile gehen ab M3) und dazu Gerät und WLAN-Einrichtung.
+
+Ändern: `html/index.html` bearbeiten, dann `html/convert.sh` ausführen. Das erzeugt
 `main/index_htmlz.c` (deflate-komprimiert).
 
 ## Lizenz
