@@ -113,7 +113,8 @@ In beiden Fällen bleibt die laufende Firmware aktiv.
   sonst im Flash-Modus). Erst drücken, wenn die LED flackert.
 
 Im Onboarding gibt es den offenen Access Point `CHARGEE-xxxxxx`, ohne Passwort und für 15 min.
-Die Einrichtungsseite liegt unter http://192.168.4.1/. Alternativ per REST:
+Die WLAN-Daten werden per REST gesetzt (die Seite unter http://192.168.4.1/ zeigt nur diese
+Befehle an):
 
 ```
 curl -i -X PUT -d '{"ssid":"MeinWLAN","password":"MeinPasswort"}' http://192.168.4.1/credentials
@@ -151,7 +152,7 @@ Siehe [doc/openapi.yaml](doc/openapi.yaml). Ansehen mit `doc/serve.sh` und dann
 
 | Methode | Pfad | Funktion |
 |---|---|---|
-| GET | `/` | Webseite (Wallbox, Gerät, WLAN) |
+| GET | `/` | Webseite (Status, Ladestrom, Timer, Gerät) |
 | GET | `/sysinfo` | Version, Name, Chip, Heap, WLAN |
 | GET | `/reset` | Neustart |
 | PUT/DELETE | `/credentials` | WLAN-Zugangsdaten |
@@ -229,8 +230,10 @@ cmake -S test -B build-test && cmake --build build-test && ctest --test-dir buil
 
 ## Webseite
 
-Unter `http://<ip>/` (im Onboarding `http://192.168.4.1/`): die Seite von chargee (Status,
-Ladestrom, Timer; die Wallbox-Teile gehen ab M3) und dazu Gerät und WLAN-Einrichtung.
+Unter `http://<ip>/`: die Seite von chargee (Status mit Zustand, Phasenströmen und geschätzter
+Leistung, Tasten 0/8/16 A, Timer), dazu die Grenze (nur Anzeige) und das Gerät. Einstellungen
+(Grenze, Pause/Fortsetzen, WLAN, Neustart) gehen über die REST-API. Im Onboarding
+(`http://192.168.4.1/`) zeigt die Seite nur die Befehle zum Setzen des WLANs.
 
 Ändern: `html/index.html` bearbeiten, dann `html/convert.sh` ausführen. Das erzeugt
 `main/index_htmlz.c` (deflate-komprimiert).

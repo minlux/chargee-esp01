@@ -290,13 +290,16 @@ Alle chargee-Felder bleiben, auch `duty_cylce` (sic). Neu ist das korrekt geschr
 `html/index.html` → `main/index_htmlz.c` (wie smartmeter, deflate-komprimiert, ≈ 4 KB).
 **Basis ist die Seite von chargee** (`chargee/app/index.html`, englisch, dunkles Design):
 Status (Fahrzeug, Ladestrom, Timer), Tasten 0/8/16 A, Ladetimer mit 16 A. Seit M1 kommen
-dazu eine Karte „Device“ (Name, Version, WLAN aus `/sysinfo`) und eine Karte „WLAN“
-(`PUT /credentials`, Neustart). Die Wallbox-Karten zeigen bis M3 „n/a“, weil es `/evcc/*` noch
-nicht gibt; im Onboarding bleibt das so.
+dazu eine Karte „Device“ (Name, Version, WLAN aus `/sysinfo`).
 
-Erweiterungen in M4 (umgesetzt): Zustand, Phasenströme und geschätzte Leistung, Pause/Fortsetzen,
-Karte „Power Limit“ (`max_amps`, Anzeige `max_power_w` und Idefault der Box). Im Onboarding
-(`/sysinfo` ohne `modbus`) blendet die Seite die Wallbox-Karten aus und zeigt die WLAN-Karte oben.
+Erweiterungen in M4 (umgesetzt): Zustand, Phasenströme und geschätzte Leistung, Karte „Power
+Limit“ (nur Anzeige: `max_amps`, `max_power_w`, Idefault der Box). Im Onboarding (`/sysinfo`
+ohne `modbus`) blendet die Seite die Wallbox-Karten aus und zeigt die `curl`-Befehle für
+`PUT /credentials` und `/reset`.
+
+**Entscheidung (2026-12-28):** Einstellungen gibt es nur über die REST-API, nicht auf der Seite:
+kein Formular für Grenze und WLAN, keine Knöpfe für Pause/Fortsetzen und Neustart (vorher
+vorhanden, wieder entfernt).
 
 ## 9. evcc
 

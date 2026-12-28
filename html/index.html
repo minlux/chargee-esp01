@@ -68,7 +68,13 @@
       display: flex;
       gap: 10px;
     }
-    .btn-row + .btn-row { margin-top: 10px; } /* stacked rows (e.g. Pause/Resume): same gap as between the buttons */
+
+    #setup-hint pre {
+      white-space: pre-wrap;
+      word-break: break-all;
+      font-size: 12px;
+      margin: 8px 0 0;
+    }
 
     button {
       flex: 1;
@@ -240,7 +246,10 @@
 
   <div class="card" id="setup-hint" style="display:none">
     <div class="card-title">Setup</div>
-    <p>Setup mode (access point). Enter the WLAN below, save and restart.</p>
+    <p>Setup mode (access point). Set the WLAN with the REST API, then restart:</p>
+    <pre>curl -X PUT http://192.168.4.1/credentials \
+  -d '{"ssid":"&lt;SSID&gt;","password":"&lt;password&gt;"}'
+curl http://192.168.4.1/reset</pre>
   </div>
 
   <div class="card wb" id="status-card">
@@ -281,23 +290,12 @@
       <button class="btn-mid"  onclick="charge(8)">8 A</button>
       <button class="btn-go"   onclick="charge(16)">16 A</button>
     </div>
-    <div class="btn-row">
-      <button class="btn-clr" onclick="command('pause', 'Paused')">Pause</button>
-      <button class="btn-set" onclick="command('resume', 'Resumed')">Resume</button>
-    </div>
   </div>
 
   <div class="card wb">
     <div class="card-title">Power Limit</div>
     <div class="info-row"><span>Limit</span><span id="l-limit">&mdash;</span></div>
     <div class="info-row"><span>Wallbox (Idefault, preliminary)</span><span id="l-box">&mdash;</span></div>
-    <div class="field">
-      <label>Max. current per phase (6 &ndash; 32 A, 16 A = 11 kW)</label>
-      <input type="text" id="l-amps" inputmode="numeric" placeholder="e.g. 16">
-    </div>
-    <div class="btn-row">
-      <button class="btn-set" onclick="setLimit()">Save Limit</button>
-    </div>
   </div>
 
   <div class="card wb">
@@ -331,22 +329,6 @@
     <div class="info-row"><span>Name</span><span id="d-name">&mdash;</span></div>
     <div class="info-row"><span>Version</span><span id="d-version">&mdash;</span></div>
     <div class="info-row"><span>WLAN</span><span id="d-wifi">&mdash;</span></div>
-  </div>
-
-  <div class="card" id="wifi-card">
-    <div class="card-title">WLAN</div>
-    <div class="field">
-      <label>SSID (2.4 GHz)</label>
-      <input type="text" id="w-ssid" placeholder="Name of the WLAN">
-    </div>
-    <div class="field">
-      <label>Password</label>
-      <input type="text" id="w-password" placeholder="WLAN password" autocomplete="off">
-    </div>
-    <div class="btn-row">
-      <button class="btn-set" onclick="saveWifi()">Save</button>
-      <button class="btn-clr" onclick="restart()">Restart</button>
-    </div>
   </div>
 
   <div id="toast"></div>
@@ -468,16 +450,6 @@
         .catch(function (e) { toast('err', typeof e === 'number' ? 'Error ' + e : 'Request failed'); });
     }
 
-    function command(cmd, text) {
-      fetch('/evcc/' + cmd)
-        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-        .then(function (d) {
-          toast('ok', text + (d.amps > 0 ? ' (' + d.amps + ' A)' : ''));
-          updateStatus();
-        })
-        .catch(function (e) { toast('err', typeof e === 'number' ? 'Error ' + e : 'Request failed'); });
-    }
-
     // --- Power limit ---
 
     function showLimit(d) {
@@ -490,17 +462,6 @@
         .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
         .then(showLimit)
         .catch(function () {});
-    }
-
-    function setLimit() {
-      var amps = parseInt(document.getElementById('l-amps').value, 10);
-      if (!(amps >= 6 && amps <= 32)) { toast('warn', '6 to 32 A'); return; }
-      fetch('/evcc/limit', { method: 'PUT', body: JSON.stringify({ max_amps: amps }) })
-        .then(function (r) {
-          if (r.ok) return r.json().then(function (d) { showLimit(d); toast('ok', 'Limit set to ' + d.max_amps + ' A'); updateStatus(); });
-          return r.text().then(function (t) { toast('err', 'Error ' + r.status + (t ? ': ' + t : '')); });
-        })
-        .catch(function () { toast('err', 'Request failed'); });
     }
 
     // --- Timer control ---
@@ -543,38 +504,15 @@
           document.getElementById('d-version').textContent = d.version;
           var w = d.wifi || {};
           document.getElementById('d-wifi').textContent = w.ssid ? (w.ssid + ' (' + w.rssi + ' dBm)') : 'not connected';
-          if (w.ssid) document.getElementById('w-ssid').placeholder = w.ssid + ' (empty: unchanged)';
-          if (!d.modbus) setupMode(); //onboarding: no wallbox, WLAN first
+          if (!d.modbus) setupMode(); //onboarding: no wallbox, hint for the REST API
         })
         .catch(function () {});
-    }
-
-    function saveWifi() {
-      var credentials = {};
-      var ssid = document.getElementById('w-ssid').value;
-      var password = document.getElementById('w-password').value;
-      if (ssid) credentials.ssid = ssid;
-      if (password) credentials.password = password;
-      if (!ssid && !password) { toast('warn', 'Nothing entered'); return; }
-      fetch('/credentials', { method: 'PUT', body: JSON.stringify(credentials) })
-        .then(function (r) {
-          if (r.ok) { toast('ok', 'Saved, valid after restart'); return; }
-          return r.text().then(function (t) { toast('err', 'Error ' + r.status + (t ? ': ' + t : '')); });
-        })
-        .catch(function () { toast('err', 'Request failed'); });
-    }
-
-    function restart() {
-      fetch('/reset')
-        .then(function (r) { toast(r.ok ? 'ok' : 'err', r.ok ? 'Restarting...' : 'Error ' + r.status); })
-        .catch(function () { toast('err', 'Request failed'); });
     }
 
     function setupMode() {
       document.querySelectorAll('.wb').forEach(function (el) { el.style.display = 'none'; });
       var hint = document.getElementById('setup-hint');
       hint.style.display = '';
-      hint.parentNode.insertBefore(document.getElementById('wifi-card'), hint.nextSibling);
       clearInterval(statusTid);
     }
 
