@@ -1,6 +1,6 @@
 # Plan: Wallbox-Steuerung (ABL eMH1) mit ESP-01 (ESP8266)
 
-Stand: 2026-12-28 · Status: **Planung**
+Stand: 2026-12-28 · Status: **Meilenstein 1 umgesetzt** (baut, Hardwaretest offen)
 
 ## 1. Ziel
 
@@ -47,9 +47,16 @@ Hinweise:
   auf den Bus, denn in den ersten 20 s steht DE (GPIO0, Pull-up) auf HIGH. Deshalb in
   `sdkconfig`: Konsole auf UART0 aus (`CONFIG_ESP_CONSOLE_UART_NONE`) und Log-Level des
   Bootloaders „None“ (`CONFIG_LOG_BOOTLOADER_LEVEL_NONE`). Übrig bleibt nur die
-  ROM-Ausgabe mit 74880 Baud, die nicht abschaltbar ist. Im Test prüfen, ob die Option
-  „Konsole aus“ im SDK wirklich jede Ausgabe auf UART0 unterdrückt (auch `printf` und
-  `ets_printf`).
+  ROM-Ausgabe mit 74880 Baud, die nicht abschaltbar ist.
+  - Umgesetzt (M1): `ets_printf` gibt damit nichts mehr aus (`esp8266/source/ets_printf.c`).
+    **`printf` über stdout geht aber weiter auf UART0** (VFS `/dev/uart/0`). Deshalb ist
+    **GPIO1 (TX) bis zur Übernahme durch den Modbus-Treiber ein GPIO auf HIGH**
+    (`bus_tx_idle()` in `app_main.c`): Was auch immer in UART0 geschrieben wird, erreicht den
+    Bus nicht. Die serielle CLI (`e82_cli`) ist entfernt. Im eigenen Code gibt es `printf` nur
+    noch in den (nicht registrierten) CLI-Funktionen.
+  - Der Bootloader des SDK baute mit „Konsole: None“ nicht (Baudrate nicht definiert). Behoben
+    in `dep_ESP8266_RTOS_SDK.patch` (`bootloader_init.c`).
+  - Log-Farben sind aus (`CONFIG_LOG_COLORS`), damit keine Escape-Sequenzen im SSE-Stream stehen.
 - Optional zur Entwicklung: UART1 TX liegt auf GPIO2 (LED), damit lässt sich ein Log mit einem
   USB-TTL-Adapter an GPIO2 mitlesen (die LED flackert dann).
 - **Bus:** 120 Ω Abschluss an beiden Enden, Fail-Safe-Bias am Master (siehe
@@ -408,10 +415,11 @@ doc/openapi.yaml          aus chargee, angepasst
 
 ## 13. Meilensteine
 
-1. **Gerüst:** smartmeter kopieren, SML und MQTT entfernen, Name `CHARGEE-xxxxxx`, eigenes
+1. ✅ **Gerüst:** smartmeter kopieren, SML und MQTT entfernen, Name `CHARGEE-xxxxxx`, eigenes
    Signierschlüsselpaar. Log: Konsole auf UART0 aus, Bootloader-Log aus, `APP_REDIRECT_LOG`
    fest an, Ringpuffer für `/log-stream`. Baut; LED, Taster, Onboarding, OTA und
-   `/log-stream` (mit Startmeldungen aus dem Puffer) laufen.
+   `/log-stream` (mit Startmeldungen aus dem Puffer) laufen. *Stand: baut (430 KB von 480 KB),
+   Test auf der SGW2 offen.*
 2. **Modbus-ASCII:** `modbus/abl_ascii.c` mit Host-Tests (Frames aus der Know-how-Datei),
    UART0 38400 8E1 mit DE an GPIO0, Task mit Warteschlange, `/evcc/rdreg`, Zähler in
    `/sysinfo`. Test an der Box.

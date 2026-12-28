@@ -1,1 +1,162 @@
-# chargee-esp01
+# chargee-esp01: Wallbox-Steuerung (ABL eMH1) mit ESP-01
+
+Firmware für einen ESP-01 (ESP8266, 1 MB Flash) auf einer modifizierten SGW2-Platine mit
+RS-485-Transceiver. Sie steuert eine ABL eMH1 per Modbus-ASCII und stellt dafür eine REST-API
+bereit (Wallbox-Teil wie im CC3200-Projekt *chargee*). Plan und Entscheidungen:
+[PLAN.md](PLAN.md).
+
+Basis ist die Firmware von *smartmeter-esp01* (ESP8266_RTOS_SDK, Mongoose, Onboarding per
+Taster, signiertes OTA).
+
+**Stand: Meilenstein 1** (Gerüst). Die Firmware baut; WLAN, Onboarding, OTA und Log über
+`/log-stream` sind da, aber noch nicht auf der Hardware getestet. Der Modbus-Teil fehlt noch.
+
+## Hardware
+
+SGW2 (`pvmonitor/sgw/hardware/sgw2`), mit RS-485-Transceiver statt Pegelwandler:
+
+| Pin | Beschaltung | Verwendung |
+|---|---|---|
+| GPIO1 (TXD) | → DI | UART0 TX, 38400 8E1 (ab M2) |
+| GPIO3 (RXD) | ← RO | UART0 RX (ab M2) |
+| GPIO0 | → DE und /RE, 10k Pull-up, Taster PROG **mit 1k in Reihe** nach GND | erste 20 s Taster, danach Richtung (HIGH = Senden) |
+| GPIO2 | LED + 1k nach 3V3 (aktiv LOW) | Status-LED |
+
+- **Kein serielles Log:** UART0 ist der Bus. Die Konsole auf UART0 und das Log des Bootloaders
+  sind abgeschaltet, das Log geht in einen Ringpuffer und ist über `/log-stream` lesbar. Bis der
+  Modbus-Treiber TX übernimmt (M2), ist GPIO1 ein GPIO auf HIGH, damit nichts auf den Bus kommt.
+  Nur die ROM-Ausgabe beim Start (74880 Baud) lässt sich nicht abschalten.
+- **Flashen:** Im Flash-Modus (GPIO0 LOW) ist der Empfänger des Transceivers aktiv und treibt RX.
+  Den ESP-01 daher in einem separaten USB-Programmer flashen, danach per OTA.
+
+## Setup
+
+Die Toolchain wird einmal pro Rechner installiert (wie bei der SGW bzw. smartmeter-esp01).
+
+```
+git clone --recurse-submodules https://github.com/minlux/chargee-esp01.git
+cd chargee-esp01
+
+# Patches ins SDK einspielen (einmalig nach dem Klonen)
+cd dep/ESP8266_RTOS_SDK && git apply ../../dep_ESP8266_RTOS_SDK.patch
+cd components/json/cJSON && git apply ../../../../../dep_ESP8266_RTOS_SDK_components_json_cJSON.patch
+cd ../../../../..
+
+# Toolchain einmal installieren (falls noch nicht vorhanden)
+./dep/ESP8266_RTOS_SDK/install.sh
+```
+
+Der SDK-Patch enthält gegenüber smartmeter-esp01 eine Korrektur im Bootloader: Mit
+„Konsole: None“ (`CONFIG_ESP_CONSOLE_UART_NONE`) baute er nicht, weil er die Baudrate der
+Konsole einstellen wollte.
+
+## Build
+
+```
+. envset.sh
+mkdir -p build && cd build
+cmake .. -G Ninja
+ninja
+```
+
+Das ergibt `build/chargee.bin` (zum seriellen Flashen) und `build/chargee.signed.bin` (für OTA).
+Version in `CMakeLists.txt` (`APP_VERSION_*`), Konfiguration mit `ninja menuconfig` (`sdkconfig`).
+
+### Signierschlüssel
+
+OTA nimmt nur Images an, die mit dem eigenen RSA-2048-Schlüssel dieses Projekts signiert sind
+(nicht dem der SGW oder des smartmeter).
+
+- Der private Schlüssel ist `signing/private.key` (oder `$CHARGEE_SIGNING_KEY`). Er ist
+  **nicht in git**, also an einem sicheren Ort sichern! Ohne ihn lassen sich keine OTA-Updates
+  mehr für Geräte im Feld bauen.
+- Der öffentliche Schlüssel ist in `main/ota_key.h` einkompiliert.
+- Fehlt der private Schlüssel, wird nur `chargee.bin` gebaut.
+
+## Flashen (seriell, erstes Mal)
+
+```
+. envset.sh
+cd build
+ninja flash
+```
+
+Port und Baudrate stehen in `envset.sh` (`ESPPORT`, `ESPBAUD`).
+
+## OTA-Update (REST)
+
+```
+curl -i -X PUT --data-binary @build/chargee.signed.bin http://<ip>/firmware
+curl -i http://<ip>/reset
+```
+
+Bei ungültiger Signatur antwortet das Gerät mit `403`, und die laufende Firmware bleibt aktiv.
+
+## Bedienung
+
+### Start und Onboarding
+
+- **Ohne gespeicherte WLAN-Zugangsdaten** startet das Gerät direkt im Onboarding.
+- **Sonst** verbindet es sich sofort mit dem WLAN. Gleichzeitig ist der Taster **20 s** lang
+  aktiv: Wird er **5 s ununterbrochen** gehalten, leuchtet die LED dauerhaft. Nach dem Loslassen
+  startet das Gerät neu ins Onboarding.
+- Den Taster **nicht schon beim Einschalten** drücken (GPIO0 ist ein Boot-Pin, der ESP startet
+  sonst im Flash-Modus). Erst drücken, wenn die LED flackert.
+
+Im Onboarding gibt es den offenen Access Point `CHARGEE-xxxxxx`, ohne Passwort und für 15 min.
+Die Einrichtungsseite liegt unter http://192.168.4.1/. Alternativ per REST:
+
+```
+curl -i -X PUT -d '{"ssid":"MeinWLAN","password":"MeinPasswort"}' http://192.168.4.1/credentials
+curl -i http://192.168.4.1/reset
+```
+
+Rückfallebene: Hat das Gerät 30 min lang keine IP-Adresse, startet es neu.
+
+### Log
+
+```
+curl -N http://<ip>/log-stream
+```
+
+Ein neuer Client bekommt zuerst die gepufferten Zeilen (2 KB, z. B. die Startmeldungen),
+danach die neuen. Nur ein Client gleichzeitig.
+
+### LED
+
+| Zustand | Muster |
+|---|---|
+| Start, Taster-Fenster offen (20 s) | schnelles Flackern (100 ms an/aus) |
+| Taster gehalten | dauerhaft an |
+| Onboarding (Access Point) | 100 ms an, 300 ms aus |
+| WLAN wird verbunden | 1 Blitz alle 1,6 s |
+| WLAN verbunden, Wallbox antwortet nicht | 2 Blitze alle 1,6 s |
+| Wallbox antwortet, Fahrzeug lädt nicht | aus, kurzer Blitz pro Antwort *(ab M3)* |
+| Wallbox antwortet, Fahrzeug lädt | an, kurz aus pro Antwort *(ab M3)* |
+| Wallbox meldet Fehler (Zustand F) | 3 Blitze alle 1,6 s *(ab M3)* |
+
+## REST-API
+
+Siehe [doc/openapi.yaml](doc/openapi.yaml). Ansehen mit `doc/serve.sh` und dann
+`swagger-ui.html` im Browser.
+
+| Methode | Pfad | Funktion |
+|---|---|---|
+| GET | `/` | Einrichtungsseite |
+| GET | `/sysinfo` | Version, Name, Chip, Heap, WLAN |
+| GET | `/reset` | Neustart |
+| PUT/DELETE | `/credentials` | WLAN-Zugangsdaten |
+| PUT | `/firmware` | OTA (signiertes Image) |
+| GET | `/log-stream` | Log als Server-Sent Events |
+
+Die Wallbox-Endpunkte (`/evcc/*`) kommen mit M2 bis M4 dazu, siehe [PLAN.md](PLAN.md).
+
+## Webseite ändern
+
+`html/index.html` bearbeiten, dann `html/convert.sh` ausführen. Das erzeugt
+`main/index_htmlz.c` (deflate-komprimiert).
+
+## Lizenz
+
+GPL-2.0, siehe [LICENSE](LICENSE). Fremdkomponenten und deren Lizenzen stehen in
+[THIRD_PARTY.md](THIRD_PARTY.md).
