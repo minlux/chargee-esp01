@@ -32,24 +32,48 @@ def frame(start: str, data: bytes, bad_lrc: bool = False) -> bytes:
 
 
 class Wallbox:
-    def __init__(self):
-        self.enabled = True
-        self.icmax = 1000          # duty * 10, 1000 = off (no limit set)
-        self.state = 0xA1          # A1: no vehicle
-        self.currents = [0x03E8] * 3  # 0.1 A, 03E8 = not available
+    """State model (simplified): vehicle connected and willing to charge (--ev), outlet enabled (0x0005),
+    Icmax (0x0014). Idefault is 16 A (0x010B): the duty cycle Ic is limited to it."""
+    IDEFAULT = 0x010B
 
-    def duty(self) -> int:
-        return min(self.icmax, 0x010B) if self.enabled else 0
+    def __init__(self, ev: bool = False):
+        self.ev = ev
+        self.enabled = True
+        self.icmax = 1000          # duty * 10 as set by 0x0014; 1000 = no current allowed
+
+    def ic(self) -> int:
+        """duty cycle Ic (0.1 %), as reported in 0x002E"""
+        return 1000 if self.icmax >= 1000 else min(self.icmax, self.IDEFAULT)
+
+    def state(self) -> int:
+        if not self.enabled:
+            return 0xE0
+        if not self.ev:
+            return 0xA1
+        return 0xB2 if self.icmax >= 1000 else 0xC2
+
+    def currents(self):
+        """phase currents (0.1 A); 03E8 = not available / state A"""
+        if self.state() == 0xC2:
+            amps10 = round(self.ic() * 0.6)  # the EV takes what it may take
+            return [amps10 - 2, amps10, amps10 - 1]
+        if self.state() in (0xB2, 0xE0) and self.ev:
+            return [0, 0, 0]
+        return [0x03E8] * 3
 
     def read(self, reg: int, cnt: int):
         """returns the register values (list) or None for an exception"""
+        ucp = 0x8000 if self.ev else 0  # UCP <= 10 V: EV connected
+        en1 = 0x1000 if self.enabled else 0
+        icmax = self.icmax if self.icmax >= 1000 else min(self.icmax, self.IDEFAULT)
         tables = {
             (0x0001, 2): [0x0141, 0x4116],
             (0x0003, 1): [0x0327],
-            (0x0006, 2): [0x0001 if self.enabled else 0x0000, 0x0000],
-            (0x000F, 5): [0x0F3F, 0x010B, self.icmax if self.icmax < 1000 else 0x010B, 0x0085, 0x0085],
-            (0x002E, 5): [0x2E00 | self.state, 0x1000 | (self.duty() & 0x0FFF)] + self.currents,
-            (0x0033, 3): [0 if c == 0x03E8 else c // 10 for c in self.currents],  # in A
+            (0x0006, 2): [0x0000, 0x0000],
+            # 0x000F: (as chargee) 4th register = Icmax as set
+            (0x000F, 5): [0x0F3F, self.IDEFAULT, min(icmax, self.IDEFAULT), icmax, min(icmax, self.IDEFAULT)],
+            (0x002E, 5): [self.state(), ucp | en1 | (self.ic() & 0x0FFF)] + self.currents(),
+            (0x0033, 3): [ucp >> 8, (self.state() << 8) | 0x64, 0x6464],
             (0x0050, 8): [0x5000, 0x3130, 0x3130, 0x3930, 0x3435, 0x2020, 0x2020, 0x2020],
         }
         values = tables.get((reg, cnt))
@@ -62,12 +86,10 @@ class Wallbox:
         if reg == 0x0005:
             if value == 0xE0E0:
                 self.enabled = False
-                self.state = 0xE0
             elif value == 0xA1A1:
                 self.enabled = True
-                self.state = 0xA1
             elif value == 0x5A5A:
-                self.__init__()
+                self.__init__(self.ev)
             else:
                 return False
             return True
@@ -114,13 +136,11 @@ def main():
                         help="no answer to the first request after S seconds without traffic")
     parser.add_argument("--bad-lrc", type=int, default=0, metavar="N", help="every N-th answer with a wrong LRC")
     parser.add_argument("--delay", type=float, default=0.005, help="answer delay in s (default 0.005)")
-    parser.add_argument("--charging", action="store_true", help="vehicle charging (state C2, phase currents)")
+    parser.add_argument("--ev", action="store_true",
+                        help="vehicle connected: B2, charges (C2, phase currents) when Icmax allows it")
     args = parser.parse_args()
 
-    box = Wallbox()
-    if args.charging:
-        box.state = 0xC2
-        box.currents = [0x00A0, 0x009E, 0x00A2]
+    box = Wallbox(args.ev)
 
     port = serial.Serial()
     port.port = args.port

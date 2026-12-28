@@ -8,9 +8,10 @@ bereit (Wallbox-Teil wie im CC3200-Projekt *chargee*). Plan und Entscheidungen:
 Basis ist die Firmware von *smartmeter-esp01* (ESP8266_RTOS_SDK, Mongoose, Onboarding per
 Taster, signiertes OTA).
 
-**Stand: Meilenstein 2** (Modbus-ASCII). Die Firmware baut; WLAN, Onboarding, OTA, Log über
-`/log-stream` und der Modbus-Treiber mit `/evcc/rdreg` sind da, aber noch nicht auf der Hardware
-bzw. an der Wallbox getestet. Die eigentliche Wallbox-API (`/evcc/status`, `/charge` …) folgt in M3.
+**Stand: Meilenstein 3** (chargee-API). WLAN, Onboarding, OTA, Log über `/log-stream`, der
+Modbus-Treiber und die Wallbox-API von chargee (`/evcc/status`, `/charge` …) sind da und am
+ESP-01 gegen den Simulator (`tools/abl_sim.py`) getestet, aber noch nicht an der echten Wallbox.
+Leistungsbegrenzung (`/evcc/limit`) folgt in M4, Timer in M5.
 
 ## Hardware
 
@@ -136,9 +137,9 @@ danach die neuen. Nur ein Client gleichzeitig.
 | Onboarding (Access Point) | 100 ms an, 300 ms aus |
 | WLAN wird verbunden | 1 Blitz alle 1,6 s |
 | WLAN verbunden, Wallbox antwortet nicht | 2 Blitze alle 1,6 s |
-| Wallbox antwortet, Fahrzeug lädt nicht | aus, kurzer Blitz pro Antwort *(ab M3)* |
-| Wallbox antwortet, Fahrzeug lädt | an, kurz aus pro Antwort *(ab M3)* |
-| Wallbox meldet Fehler (Zustand F) | 3 Blitze alle 1,6 s *(ab M3)* |
+| Wallbox antwortet, Fahrzeug lädt nicht | aus, kurzer Blitz pro Antwort |
+| Wallbox antwortet, Fahrzeug lädt | an, kurz aus pro Antwort |
+| Wallbox meldet Fehler (Zustand F) | 3 Blitze alle 1,6 s |
 
 ## REST-API
 
@@ -153,9 +154,17 @@ Siehe [doc/openapi.yaml](doc/openapi.yaml). Ansehen mit `doc/serve.sh` und dann
 | PUT/DELETE | `/credentials` | WLAN-Zugangsdaten |
 | PUT | `/firmware` | OTA (signiertes Image) |
 | GET | `/log-stream` | Log als Server-Sent Events |
+| GET | `/evcc/info` | Modell, Firmware, Hardware, Seriennummer |
+| GET | `/evcc/status` | Zustand, Ladestrom, Phasenströme (Zwischenspeicher, alle 5 s gelesen) |
+| GET | `/evcc/charge?amps=N` | Ladestrom setzen (6 … 51 A, 0 = Laden aus) |
+| GET | `/evcc/enable` / `/evcc/disable` | Ausgang entsperren / sperren |
+| GET | `/evcc/reset` | Wallbox zurücksetzen |
+| GET | `/evcc/wakeup` | Fahrzeug wecken (sperren, 3 s, entsperren) |
 | GET | `/evcc/rdreg?reg=&cnt=` | Register der Wallbox roh lesen (Debug) |
 
-Die übrigen Wallbox-Endpunkte (`/evcc/*`) kommen mit M3 und M4 dazu, siehe [PLAN.md](PLAN.md).
+Bis der Modbus-Treiber läuft (Taster-Fenster) und im Onboarding antworten die `/evcc/*`-Endpunkte
+mit `503`, ebenso `/evcc/status`, wenn die Werte älter als 30 s sind. Begrenzung (`/evcc/limit`),
+`/pause`, `/resume` folgen in M4, siehe [PLAN.md](PLAN.md).
 
 ### Modbus prüfen
 
@@ -178,7 +187,7 @@ RS-485-Transceiver (DE an GPIO0 bleibt dann ohne Wirkung):
 ```
 tools/abl_sim.py /dev/ttyUSB1                          # antwortet auf alles, zeigt die Frames
 tools/abl_sim.py /dev/ttyUSB1 --sleepy 3 --bad-lrc 3   # schlafende Box, jede 3. Antwort mit falscher LRC
-tools/abl_sim.py /dev/ttyUSB1 --charging               # Fahrzeug lädt (C2, Phasenströme)
+tools/abl_sim.py /dev/ttyUSB1 --ev                     # Fahrzeug angesteckt: B2, lädt (C2) bei freigegebenem Strom
 ```
 
 Achtung beim ESP-Prog: Linux setzt beim Öffnen des Ports kurz DTR/RTS, die Auto-Reset-Schaltung

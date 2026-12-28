@@ -4,3 +4,4 @@ sdkconfig.old
 signing/private.key
 html/index.htmlz
 build-test
+__pycache__/

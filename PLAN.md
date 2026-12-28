@@ -1,6 +1,6 @@
 # Plan: Wallbox-Steuerung (ABL eMH1) mit ESP-01 (ESP8266)
 
-Stand: 2026-12-28 · Status: **Meilenstein 1 und 2 umgesetzt** (baut, Test auf der Hardware und an der Box offen)
+Stand: 2026-12-28 · Status: **Meilenstein 1 bis 3 umgesetzt** (am ESP-01 gegen den Simulator getestet; Test an der Box offen)
 
 ## 1. Ziel
 
@@ -439,9 +439,17 @@ doc/openapi.yaml          aus chargee, angepasst
    (2 × 1 s), 503 im Taster-Fenster, Zähler in `/sysinfo`, Log-Meldungen. HTTP bleibt unter Last
    ansprechbar; mehr als 8 gleichzeitige Verbindungen weist lwIP ab (`CONFIG_LWIP_MAX_SOCKETS=8`).
    Offen: Test an der echten Box mit RS-485-Transceiver (Umschaltzeit von DE).*
-3. **chargee-API:** `/evcc/info`, `/status` (Polling, Zwischenspeicher), `/charge`, `/enable`,
+3. ✅ **chargee-API:** `/evcc/info`, `/status` (Polling, Zwischenspeicher), `/charge`, `/enable`,
    `/disable`, `/reset`, `/wakeup`. Phasenreihenfolge an der Box prüfen. **Limit-Test an der
-   Wallbox** (6.3), Ergebnis in den Plan.
+   Wallbox** (6.3), Ergebnis in den Plan. *Stand (2026-12-28): umgesetzt und am ESP-01 gegen
+   `tools/abl_sim.py` getestet (alle Endpunkte, Polling alle 5 s und sofort nach einem
+   Schreibbefehl, `wakeup` ohne Blockieren, 503 nach 30 s ohne Antwort, Log-Meldungen). Offen an
+   der Box: Phasenreihenfolge, 6.3, LED-Muster ansehen. Abweichend von chargee: Die Flags in
+   0x2E (`ev_connected`, `en1`, `en2`) werden aus dem Registerwert dekodiert; chargee prüfte die
+   Bits am ASCII-Zeichen, das ist für die Hex-Ziffern A–F falsch. `amps` wird gerundet
+   (chargee: `duty >> 4`, ergibt bei 32 A 33). `/charge` begrenzt auf 6 … 51 A (bis 51 A ist
+   die IEC-Formel linear), `max_amps` kommt in M4. Antworten der Schreibbefehle enthalten
+   `dbg` (und bei `/charge` den geschriebenen Strom), statt leer zu sein.*
 4. **Erweiterungen:** `/evcc/limit` (NVS, Begrenzung, Korrektur im Polling, angepasst an das
    Ergebnis von 6.3), `/pause`,
    `/resume`, Felder `status`/`enabled`/`power_w`; Weboberfläche; evcc-Konfiguration testen.

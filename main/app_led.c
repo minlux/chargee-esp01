@@ -17,8 +17,6 @@
 #include <string.h>
 #include "esp_err.h"
 #include "esp_log.h"
-#include "esp_console.h"
-#include "argtable3/argtable3.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gpio.h"
@@ -27,7 +25,7 @@
 
 
 static volatile uint32_t pattern;
-static volatile uint32_t flash; //one-shot flash, number of ticks the LED is on (overrides the pattern)
+static volatile uint32_t flash; //one-shot flash, number of ticks the pattern is inverted
 static uint32_t cnt;
 
 
@@ -48,7 +46,7 @@ void app_led_task(void)
     if (flash)
     {
         --flash;
-        on = 1u;
+        on ^= 1u; //inverts the pattern for one tick: a flash when off, a short "off" when on (charging)
     }
     gpio_set_level(GPIO_NUM_2, !on); //active low
 }
@@ -63,38 +61,3 @@ void app_led_flash(void)
 {
     flash = 1u; //one tick
 }
-
-
-/** Arguments used by 'led' function */
-static struct {
-    struct arg_int *pattern;
-    struct arg_end *end;
-} led_cli_args;
-
-static int led_cli(int argc, char** argv)
-{
-    int nerrors = arg_parse(argc, argv, (void**) &led_cli_args);
-    if (nerrors != 0) {
-        arg_print_errors(stderr, led_cli_args.end, argv[0]);
-        return 1;
-    }
-    app_led_set_pattern(led_cli_args.pattern->ival[0]);
-    return 0;
-}
-
-void app_led_register_cli(void)
-{
-    led_cli_args.pattern = arg_int1(NULL, NULL, "<VAL>", "Numeric pattern value");
-    led_cli_args.end = arg_end(2);
-    const esp_console_cmd_t led_cmd =
-    {
-        .command = "led",
-        .help = "Set led pattern (32 bit, one bit per 50 ms, bit 0 first)",
-        .hint = NULL,
-        .func = &led_cli,
-        .argtable = &led_cli_args
-    };
-    ESP_ERROR_CHECK( esp_console_cmd_register(&led_cmd) );
-}
-
-

@@ -17,7 +17,6 @@
 #include <string.h>
 #include "esp_err.h"
 #include "esp_log.h"
-#include "esp_console.h"
 #include "app_btn.h"
 
 
@@ -32,24 +31,3 @@ void app_btn_init(void)
     config.pin_bit_mask = 1uL << 0;
     gpio_config(&config);
 }
-
-
-static int button_cli(int argc, char** argv)
-{
-    printf("%u\n", app_btn_get());
-    return 0;
-}
-
-void app_btn_register_cli(void)
-{
-    const esp_console_cmd_t button_cmd = 
-    {
-        .command = "button",
-        .help = "Get state of push button",
-        .hint = NULL,
-        .func = &button_cli,
-    };
-
-    ESP_ERROR_CHECK( esp_console_cmd_register(&button_cmd) );
-}
-

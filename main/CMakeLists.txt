@@ -11,6 +11,7 @@ set(sources
     app_led.c
     app_log.c
     app_modbus.c
+    app_wallbox.c
     app_rest_evcc.cpp
     modbus/abl_ascii.c
     mgooi/mongoose.c

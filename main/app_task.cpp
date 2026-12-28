@@ -40,6 +40,7 @@
 #include "app_log.h"
 #include "app_modbus.h"
 #include "app_rest_evcc.h"
+#include "app_wallbox.h"
 #include "cJSON_Utils.h"
 
 
@@ -546,6 +547,8 @@ static void operation(void)
             }
         }
 
+        app_wallbox_poll(); //(only when the Modbus driver runs)
+
         //blink code
         if (window)
         {
@@ -557,7 +560,14 @@ static void operation(void)
         }
         else
         {
-            app_led_set_pattern(APP_LED_WIFI_CONNECTED); //(wallbox states follow with the Modbus driver, M2/M3)
+            //heartbeat: app_modbus.c toggles the LED for one tick with each valid answer
+            switch (app_wallbox_summary())
+            {
+            case APP_WALLBOX_NOT_RESPONDING: app_led_set_pattern(APP_LED_WIFI_CONNECTED); break;
+            case APP_WALLBOX_CHARGING:       app_led_set_pattern(APP_LED_ON); break;   //on, short off per answer
+            case APP_WALLBOX_ERROR:          app_led_set_pattern(APP_LED_WALLBOX_ERROR); break;
+            default:                         app_led_set_pattern(APP_LED_OFF); break;  //off, short on per answer
+            }
         }
 
         vTaskDelay(APP_BUTTON_POLL_MS / portTICK_RATE_MS);

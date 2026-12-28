@@ -182,6 +182,236 @@ paths:
         "200":
           description: Credentials erased
 
+  /evcc/info:
+    get:
+      summary: Wallbox model, firmware, hardware, serial number
+      description: >
+        From the cache: register 0x0001 and 0x0050 are read once after the
+        start of the Modbus driver (repeated until it succeeded).
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Wallbox info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  wallbox:
+                    type: string
+                  firmware:
+                    type: string
+                    description: Major.minor
+                  hardware:
+                    type: string
+                    description: pcba (141215, 160307, 170725)
+                  serial:
+                    type: string
+                    description: Missing, if not read yet
+                  device_id:
+                    type: integer
+              example:
+                wallbox: ABL eMH1
+                firmware: "4.1"
+                hardware: "160307"
+                serial: "10109045"
+                device_id: 1
+        "503":
+          description: Modbus not active, or info not read yet
+
+  /evcc/status:
+    get:
+      summary: Wallbox state, charging current, phase currents
+      description: >
+        From the cache of the polling (0x002E and 0x000F every 5 s, right
+        after a write command). Fields as chargee (incl. the misspelt
+        `duty_cylce`). `503` if the last valid values are older than 30 s.
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  evse_state:
+                    type: string
+                    description: State of the wallbox (A1, B1, B2, C2, C3, E0, F...)
+                  ev_connected:
+                    type: boolean
+                    description: CP voltage <= 10 V (not valid in states E and F)
+                  duty_cylce:
+                    type: number
+                    description: (sic, as chargee) same as duty_cycle
+                  duty_cycle:
+                    type: number
+                    description: Duty cycle Icmax as set [%], 100 = charging off
+                  amps:
+                    type: integer
+                    description: Charging current as set [A] (duty cycle × 0.6), 0 = off
+                  i1:
+                    type: number
+                    nullable: true
+                    description: Phase current Ict1 [A], null if not available (or state A)
+                  i2:
+                    type: number
+                    nullable: true
+                  i3:
+                    type: number
+                    nullable: true
+                  en1:
+                    type: boolean
+                  en2:
+                    type: boolean
+                  timer:
+                    type: object
+                    description: Charging timer (follows in M5, all 0 until then)
+                  age_ms:
+                    type: integer
+                    description: Age of the values
+              example:
+                evse_state: C2
+                ev_connected: true
+                duty_cylce: 26.7
+                duty_cycle: 26.7
+                amps: 16
+                i1: 15.8
+                i2: 16
+                i3: 15.9
+                en1: true
+                en2: false
+                timer: {state: 0, amps: 0, start: 0, stop: 0}
+                age_ms: 1370
+        "503":
+          description: Modbus not active, no values yet, or wallbox doesn't answer (older than 30 s)
+
+  /evcc/charge:
+    get:
+      summary: Set the charging current (Icmax, register 0x0014)
+      description: >
+        `amps=0` switches charging off (duty cycle 100 %). 1..5 A become 6 A
+        (minimum of IEC 61851), more than 51 A become 51 A. The wallbox
+        itself limits it to Idefault.
+      tags: [Wallbox]
+      parameters:
+        - name: amps
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+          example: 16
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+              example:
+                amps: 16
+                duty_cycle: 26.7
+                dbg: {req: ":01100014000102010BCC", res: ">011000140001DA", tries: 1}
+        "400":
+          description: amps missing or not a number
+        "500":
+          description: No valid answer from the wallbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModbusError"
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
+
+  /evcc/enable:
+    get:
+      summary: Enable the outlet (0x0005 = A1A1)
+      description: >
+        Jump to state A1 (from E0).
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "500":
+          description: No valid answer from the wallbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModbusError"
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
+
+  /evcc/disable:
+    get:
+      summary: Disable the outlet (0x0005 = E0E0)
+      description: >
+        Jump to state E0 (outlet disabled, no charging).
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "500":
+          description: No valid answer from the wallbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModbusError"
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
+
+  /evcc/reset:
+    get:
+      summary: Reset the wallbox (0x0005 = 5A5A)
+      description: >
+        Reset of the charge controller.
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "500":
+          description: No valid answer from the wallbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModbusError"
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
+
+  /evcc/wakeup:
+    get:
+      summary: Wake up the vehicle
+      description: >
+        Disable the outlet (E0E0), 3 s later enable it again (A1A1), as chargee. The reply comes after the second write (about 3 s); neither the bus nor the http server is blocked meanwhile.
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "500":
+          description: No valid answer from the wallbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModbusError"
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
+
   /evcc/rdreg:
     get:
       summary: Read raw Modbus registers (debug)
@@ -366,6 +596,18 @@ components:
             last_ok_age_ms:
               type: integer
               description: Time since the last valid answer (missing, if there was none yet)
+
+    WriteResult:
+      type: object
+      properties:
+        amps:
+          type: integer
+          description: Only /evcc/charge, current as written
+        duty_cycle:
+          type: number
+          description: Only /evcc/charge, duty cycle as written [%]
+        dbg:
+          $ref: "#/components/schemas/ModbusDbg"
 
     ModbusDbg:
       type: object

@@ -36,9 +36,8 @@ extern "C" {
 void app_led_init(void);
 void app_led_task(void); //must be called cyclically
 void app_led_set_pattern(uint32_t pattern);
-void app_led_flash(void); //short flash (one tick), e.g. for each valid answer of the wallbox
+void app_led_flash(void); //inverts the pattern for one tick, e.g. for each valid answer of the wallbox
 
-void app_led_register_cli(void);
 
 /* -- Implementation ------------------------------------------------------ */
 

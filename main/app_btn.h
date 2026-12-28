@@ -26,7 +26,6 @@ extern "C" {
 /* -- Implementation ------------------------------------------------------ */
 
 void app_btn_init(void);
-void app_btn_register_cli(void);
 
 static int inline app_btn_get(void)
 {
