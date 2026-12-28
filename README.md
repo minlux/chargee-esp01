@@ -8,8 +8,9 @@ bereit (Wallbox-Teil wie im CC3200-Projekt *chargee*). Plan und Entscheidungen:
 Basis ist die Firmware von *smartmeter-esp01* (ESP8266_RTOS_SDK, Mongoose, Onboarding per
 Taster, signiertes OTA).
 
-**Stand: Meilenstein 1** (Gerüst). Die Firmware baut; WLAN, Onboarding, OTA und Log über
-`/log-stream` sind da, aber noch nicht auf der Hardware getestet. Der Modbus-Teil fehlt noch.
+**Stand: Meilenstein 2** (Modbus-ASCII). Die Firmware baut; WLAN, Onboarding, OTA, Log über
+`/log-stream` und der Modbus-Treiber mit `/evcc/rdreg` sind da, aber noch nicht auf der Hardware
+bzw. an der Wallbox getestet. Die eigentliche Wallbox-API (`/evcc/status`, `/charge` …) folgt in M3.
 
 ## Hardware
 
@@ -17,15 +18,19 @@ SGW2 (`pvmonitor/sgw/hardware/sgw2`), mit RS-485-Transceiver statt Pegelwandler:
 
 | Pin | Beschaltung | Verwendung |
 |---|---|---|
-| GPIO1 (TXD) | → DI | UART0 TX, 38400 8E1 (ab M2) |
-| GPIO3 (RXD) | ← RO | UART0 RX (ab M2) |
+| GPIO1 (TXD) | → DI | UART0 TX, 38400 8E1 |
+| GPIO3 (RXD) | ← RO | UART0 RX |
 | GPIO0 | → DE und /RE, 10k Pull-up, Taster PROG **mit 1k in Reihe** nach GND | erste 20 s Taster, danach Richtung (HIGH = Senden) |
 | GPIO2 | LED + 1k nach 3V3 (aktiv LOW) | Status-LED |
 
 - **Kein serielles Log:** UART0 ist der Bus. Die Konsole auf UART0 und das Log des Bootloaders
   sind abgeschaltet, das Log geht in einen Ringpuffer und ist über `/log-stream` lesbar. Bis der
-  Modbus-Treiber TX übernimmt (M2), ist GPIO1 ein GPIO auf HIGH, damit nichts auf den Bus kommt.
-  Nur die ROM-Ausgabe beim Start (74880 Baud) lässt sich nicht abschalten.
+  Modbus-Treiber TX übernimmt (nach dem Taster-Fenster), ist GPIO1 ein GPIO auf HIGH. Nur die
+  ROM-Ausgabe beim Start (74880 Baud) lässt sich nicht abschalten; die Wallbox verwirft sie
+  (kein `:`, keine gültige LRC).
+- **Modbus:** startet nach dem Taster-Fenster (20 s). Bis dahin und im Onboarding antworten die
+  `/evcc/*`-Endpunkte mit `503`. Jede Anfrage wird bis zu 2-mal versucht (1 s Timeout), weil die
+  Box im Ruhezustand die erste Anfrage oft nicht beantwortet.
 - **Flashen:** Im Flash-Modus (GPIO0 LOW) ist der Empfänger des Transceivers aktiv und treibt RX.
   Den ESP-01 daher in einem separaten USB-Programmer flashen, danach per OTA.
 
@@ -148,8 +153,30 @@ Siehe [doc/openapi.yaml](doc/openapi.yaml). Ansehen mit `doc/serve.sh` und dann
 | PUT/DELETE | `/credentials` | WLAN-Zugangsdaten |
 | PUT | `/firmware` | OTA (signiertes Image) |
 | GET | `/log-stream` | Log als Server-Sent Events |
+| GET | `/evcc/rdreg?reg=&cnt=` | Register der Wallbox roh lesen (Debug) |
 
-Die Wallbox-Endpunkte (`/evcc/*`) kommen mit M2 bis M4 dazu, siehe [PLAN.md](PLAN.md).
+Die übrigen Wallbox-Endpunkte (`/evcc/*`) kommen mit M3 und M4 dazu, siehe [PLAN.md](PLAN.md).
+
+### Modbus prüfen
+
+```
+curl -s "http://<ip>/evcc/rdreg?reg=1&cnt=2"    # Firmware/Hardware: {"regs":["0141","4116"], ...}
+curl -s "http://<ip>/evcc/rdreg?reg=46&cnt=5"   # Zustand und Phasenströme (0x2E)
+curl -s http://<ip>/sysinfo                     # Abschnitt "modbus": Zähler ok/timeout/lrc_error ...
+```
+
+`/sysinfo` → `modbus.timeout` steigt, `ok` bleibt 0: Es kommt keine Antwort. Verkabelung (A/B
+vertauscht?), Abschluss und Bias prüfen. `lrc_error` oder `format_error`: Störungen oder falsche
+Baudrate/Parität.
+
+## Tests (Host)
+
+Der Modbus-Code in `main/modbus/` (Frames bauen und prüfen) hat keine SDK-Abhängigkeit und wird
+auf dem PC getestet:
+
+```
+cmake -S test -B build-test && cmake --build build-test && ctest --test-dir build-test --output-on-failure
+```
 
 ## Webseite
 

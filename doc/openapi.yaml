@@ -35,6 +35,10 @@ tags:
     description: Over-the-air firmware update
   - name: Logging
     description: Real-time log stream
+  - name: Wallbox
+    description: >
+      ABL eMH1 via Modbus-ASCII (RS-485, 38400 8E1). Not available during the
+      button window (first 20 s after start-up) and in onboarding mode (503).
 
 paths:
 
@@ -84,6 +88,16 @@ paths:
                   bssid: "aa-bb-cc-dd-ee-ff"
                   rssi: -65
                   security: 3
+                modbus:
+                  running: true
+                  jobs: 12
+                  requests: 13
+                  ok: 12
+                  timeout: 1
+                  lrc_error: 0
+                  format_error: 0
+                  exception: 0
+                  last_ok_age_ms: 850
 
   /reset:
     get:
@@ -167,6 +181,73 @@ paths:
       responses:
         "200":
           description: Credentials erased
+
+  /evcc/rdreg:
+    get:
+      summary: Read raw Modbus registers (debug)
+      description: >
+        Reads `cnt` consecutive registers starting at `reg` from the wallbox
+        (function 0x03). Up to 2 tries with 1 s timeout each. The ABL puts
+        the start register into the high byte of the first value (e.g.
+        `2EA1` for register 0x2E), this is checked.
+      tags: [Wallbox]
+      parameters:
+        - name: reg
+          in: query
+          required: true
+          description: Start register, decimal (as chargee) or hex with `0x`
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 65535
+          example: 46
+        - name: cnt
+          in: query
+          required: false
+          description: Number of registers (the ABL answers only for the documented counts, e.g. 0x2E with 5)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 8
+            default: 1
+          example: 5
+      responses:
+        "200":
+          description: Register values
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reg:
+                    type: integer
+                  cnt:
+                    type: integer
+                  regs:
+                    type: array
+                    description: Register values as 4 hex digits
+                    items:
+                      type: string
+                  dbg:
+                    $ref: "#/components/schemas/ModbusDbg"
+              example:
+                reg: 46
+                cnt: 5
+                regs: ["2EA1", "1085", "03E8", "03E8", "03E8"]
+                dbg:
+                  req: ":0103002E0005C9"
+                  res: ">01030A2EA1108503E803E803E8CD"
+                  tries: 1
+        "400":
+          description: Invalid reg or cnt
+        "500":
+          description: No valid answer from the wallbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModbusError"
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
 
   /firmware:
     options:
@@ -259,6 +340,56 @@ components:
             security:
               type: integer
               description: Authentication mode (`wifi_auth_mode_t`)
+        modbus:
+          type: object
+          description: Modbus statistics since start-up (only in normal operation)
+          properties:
+            running:
+              type: boolean
+              description: Driver active (false during the button window)
+            jobs:
+              type: integer
+            requests:
+              type: integer
+              description: Sent requests (incl. retries)
+            ok:
+              type: integer
+            timeout:
+              type: integer
+            lrc_error:
+              type: integer
+            format_error:
+              type: integer
+              description: Invalid frame, or not the answer to the request
+            exception:
+              type: integer
+            last_ok_age_ms:
+              type: integer
+              description: Time since the last valid answer (missing, if there was none yet)
+
+    ModbusDbg:
+      type: object
+      description: Last request and response (without CR LF), for debugging
+      properties:
+        req:
+          type: string
+        res:
+          type: string
+          description: Received answer (empty on timeout)
+        tries:
+          type: integer
+
+    ModbusError:
+      type: object
+      properties:
+        error:
+          type: string
+          enum: [timeout, lrc, format, mismatch, exception]
+        exception:
+          type: integer
+          description: Exception code of the wallbox (only with `exception`)
+        dbg:
+          $ref: "#/components/schemas/ModbusDbg"
 
     Credentials:
       type: object

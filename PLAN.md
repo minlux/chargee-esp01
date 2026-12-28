@@ -1,6 +1,6 @@
 # Plan: Wallbox-Steuerung (ABL eMH1) mit ESP-01 (ESP8266)
 
-Stand: 2026-12-28 · Status: **Meilenstein 1 umgesetzt** (baut, Hardwaretest offen)
+Stand: 2026-12-28 · Status: **Meilenstein 1 und 2 umgesetzt** (baut, Test auf der Hardware und an der Box offen)
 
 ## 1. Ziel
 
@@ -425,9 +425,13 @@ doc/openapi.yaml          aus chargee, angepasst
    fest an, Ringpuffer für `/log-stream`. Baut; LED, Taster, Onboarding, OTA und
    `/log-stream` (mit Startmeldungen aus dem Puffer) laufen. *Stand: baut (430 KB von 480 KB),
    Test auf der SGW2 offen.*
-2. **Modbus-ASCII:** `modbus/abl_ascii.c` mit Host-Tests (Frames aus der Know-how-Datei),
+2. ✅ **Modbus-ASCII:** `modbus/abl_ascii.c` mit Host-Tests (Frames aus der Know-how-Datei),
    UART0 38400 8E1 mit DE an GPIO0, Task mit Warteschlange, `/evcc/rdreg`, Zähler in
-   `/sysinfo`. Test an der Box.
+   `/sysinfo`. Test an der Box. *Stand: baut (444 KB von 480 KB), Host-Tests grün, Test an der
+   Box offen. Antworten auf HTTP-Anfragen an die Box gehen verzögert raus (Verbindungs-ID merken,
+   im Modbus-Task unter dem Lock von Mongoose antworten), der HTTP-Server wartet nicht auf den
+   Bus. Gefunden: Das Antwortbeispiel der ABL-Doku zum Schreiben (`>011000130001D8`) hat eine
+   falsche LRC (richtig `DB`); echte Mitschnitte passen zur normalen LRC.*
 3. **chargee-API:** `/evcc/info`, `/status` (Polling, Zwischenspeicher), `/charge`, `/enable`,
    `/disable`, `/reset`, `/wakeup`. Phasenreihenfolge an der Box prüfen. **Limit-Test an der
    Wallbox** (6.3), Ergebnis in den Plan.

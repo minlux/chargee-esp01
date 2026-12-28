@@ -13,6 +13,7 @@
 #include "app_main.h"
 #include "app_version.h"
 #include "app_sysinfo.h"
+#include "app_modbus.h"
 #include "printf/printf.h" //use lightwight alternative implementation of printf
 
 /* -- Defines ------------------------------------------------------------- */
@@ -173,6 +174,22 @@ CjsonObject app_sysinfo_get(const uint32_t flags)
         wifi.add("security", (int)ap_info.authmode);
 
         obj.add("wifi", (CjsonObject&&)wifi);
+    }
+    if (flags & APP_SYSINFO_MODBUS)
+    {
+        const app_modbus_stats_t * const stats = app_modbus_get_stats();
+        const uint32_t now = (uint32_t)(xTaskGetTickCount() * portTICK_RATE_MS);
+        CjsonObject modbus;
+        modbus.add("running", app_modbus_is_running());
+        modbus.add("jobs", (unsigned int)stats->jobs);
+        modbus.add("requests", (unsigned int)stats->requests);
+        modbus.add("ok", (unsigned int)stats->ok);
+        modbus.add("timeout", (unsigned int)stats->timeout);
+        modbus.add("lrc_error", (unsigned int)stats->lrcError);
+        modbus.add("format_error", (unsigned int)stats->formatError);
+        modbus.add("exception", (unsigned int)stats->exception);
+        if (stats->lastOkMs) modbus.add("last_ok_age_ms", (unsigned int)(now - stats->lastOkMs));
+        obj.add("modbus", (CjsonObject&&)modbus);
     }
     return obj;
 }

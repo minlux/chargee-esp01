@@ -8,6 +8,7 @@
    - otherwise: connect to WiFi immediately. In parallel, the button (GPIO0) is evaluated for 20 s.
      If it is held for 5 s without interruption, the onboarding flag is set and the device restarts
      into onboarding mode (no switch from station to access point at runtime).
+     After the button window, GPIO0 is the DE output of the RS-485 transceiver (Modbus, app_modbus.c).
      WLAN reconnects by itself. As last resort, the device restarts, if there is no IP address for 30 min.
 
    Log: the ESP log goes into a ring buffer (app_log.c, installed in app_main). A cyclic timer in the
@@ -37,6 +38,8 @@
 #include "nvs_flash.h"
 #include "e82_nvs.h"
 #include "app_log.h"
+#include "app_modbus.h"
+#include "app_rest_evcc.h"
 #include "cJSON_Utils.h"
 
 
@@ -120,6 +123,7 @@ static void _get_sysinfo(void *arg, Mongoose::HttpServer::Request *request,
         APP_SYSINFO_HEAP |
         // APP_SYSINFO_TASKS |
         APP_SYSINFO_WIFI |
+        (operating ? APP_SYSINFO_MODBUS : 0u) | //not active in onboarding mode
         0
     );
     response->replyJson(json);
@@ -450,6 +454,7 @@ extern "C" void app_task(void * arg)
         httpServer->addHandler(Mongoose::HttpConnection::_GET_, "/log-stream", 0u, &_get_log_stream, nullptr);
         httpServer->addHandler(Mongoose::HttpConnection::_PUT_, "/credentials", 0u, &_put_credentials, nullptr);
         httpServer->addHandler(Mongoose::HttpConnection::_DEL_, "/credentials", 0u, &_delete_credentials, nullptr);
+        app_rest_evcc_register(httpServer); //(answers 503 until the Modbus driver runs, and in onboarding mode)
     }
 
     const bool flag = take_onboarding_flag(); //always take (clear) the flag
@@ -507,6 +512,7 @@ static void operation(void)
         e82_wifi_connect(ssid, password ? password : "");
     }
 
+    bool modbusStarted = false;
     uint32_t pressedMs = 0; //time the button is held without interruption
     uint32_t onlineMs = app_time_ms(); //last time with connection
     while (true)
@@ -525,6 +531,12 @@ static void operation(void)
         }
 
         const bool window = (app_time_ms() < APP_BUTTON_WINDOW_MS);
+        if (!window && !modbusStarted)
+        {
+            //button window over: GPIO0 becomes the DE output of the RS-485 transceiver (only one try)
+            modbusStarted = true;
+            app_modbus_start();
+        }
         if (window)
         {
             pressedMs = app_btn_get() ? (pressedMs + APP_BUTTON_POLL_MS) : 0;

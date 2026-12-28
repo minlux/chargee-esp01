@@ -10,6 +10,9 @@ set(sources
     app_btn.c
     app_led.c
     app_log.c
+    app_modbus.c
+    app_rest_evcc.cpp
+    modbus/abl_ascii.c
     mgooi/mongoose.c
     mgooi/mongoose_ooi.cpp
     utilities/utils.c
@@ -22,6 +25,7 @@ set(includes
     .
     utilities
     mgooi
+    modbus
 )
 
 set(libs
