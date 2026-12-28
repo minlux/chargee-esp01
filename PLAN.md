@@ -134,7 +134,7 @@ Ladestrom benutzt (`/evcc/charge`).
 
 **Nicht bekannt:** ob `Icmax` einen Neustart der Box überlebt. Die Doku sagt nichts dazu, auch
 die Projekte acpiccolo/ABL-EVCC-Wallbox und legospieler/ABL nicht. Vermutlich gilt nach dem
-Einschalten wieder `Idefault`. **Test in M2:** 0x14 auf 16 A, Box stromlos machen, 0x0F lesen.
+Einschalten wieder `Idefault`. Das wird an der Wallbox ausprobiert (6.3).
 
 Ein **dauerhafter** Grenzwert, der auch ohne dieses Modul gilt, ist nur `Idefault`. Der wird
 in der ABL-Software CONFCAB eingestellt (über die RS-485-Schnittstelle, in Setup-Mode E2). Die
@@ -166,6 +166,31 @@ Schritt, siehe F13).
   Fehler F4/F14, Flag in 0x0006 Bit 9). Damit würde sie das Laden beenden, wenn das Modul
   verstummt. Einstellen geht nur im Setup-Mode E2, Dauer und genaues Verhalten sind nicht
   dokumentiert. Nicht in M1–M5, siehe F13.
+
+### 6.3 Test an der Wallbox (Ende M3, vor M4)
+
+Bevor die Begrenzung (6.2) gebaut wird, wird das Verhalten von `Icmax` an der echten Box
+ausprobiert. Werkzeug: `/evcc/charge?amps=N` (schreibt 0x14) und `/evcc/rdreg` (liest roh).
+Das Ergebnis kommt mit Datum in diesen Abschnitt und entscheidet über die Details von M4.
+
+1. **Ausgangslage:** `rdreg?reg=15&cnt=5` (0x0F) und `rdreg?reg=46&cnt=5` (0x2E) lesen.
+   Welches Wort ist `Idefault` (bzw. Hardware-Grenze), welches `Icmax`, welches `Ic`? Stimmt
+   die Umrechnung von legospieler (`round(raw / 244)`) mit der bekannten Einstellung der Box?
+2. **Grenze wirkt:** Fahrzeug laden, `charge?amps=16`. Duty-Cycle in 0x2E muss 26,7 %
+   (≈ 0x10B) zeigen, die Phasenströme I1..I3 dürfen 16 A nicht überschreiten.
+3. **Höher als `Idefault`:** `charge?amps=40` schreiben. Erwartung laut Doku: die Box begrenzt
+   intern auf `Idefault`. Was steht danach in 0x0F und 0x2E?
+4. **Neustart der Box:** `charge?amps=16`, Box stromlos machen (Sicherung), wieder einschalten,
+   **ohne** dass das Modul schreibt: 0x0F lesen. Gilt noch 16 A oder wieder `Idefault`? Lädt
+   ein angeschlossenes Fahrzeug sofort mit `Idefault` los?
+5. **Neustart des Moduls:** `charge?amps=16`, nur das Modul neu starten: bleibt der Wert in der
+   Box stehen (erwartet: ja)?
+6. **Ausfall des Moduls:** Modul vom Bus trennen, während geladen wird. Was passiert nach
+   einigen Minuten (Zustand, Duty-Cycle, Fehler F4)?
+
+Je nach Ergebnis von 4: Überlebt `Icmax` den Neustart, reicht in M4 das Setzen bei Änderung.
+Sonst bleibt die Korrektur im Polling aus 6.2, und die Empfehlung `Idefault` per CONFCAB auf
+16 A wird wichtiger.
 
 ## 7. REST-API
 
@@ -391,8 +416,10 @@ doc/openapi.yaml          aus chargee, angepasst
    UART0 38400 8E1 mit DE an GPIO0, Task mit Warteschlange, `/evcc/rdreg`, Zähler in
    `/sysinfo`. Test an der Box.
 3. **chargee-API:** `/evcc/info`, `/status` (Polling, Zwischenspeicher), `/charge`, `/enable`,
-   `/disable`, `/reset`, `/wakeup`. Phasenreihenfolge an der Box prüfen.
-4. **Erweiterungen:** `/evcc/limit` (NVS, Begrenzung, Korrektur im Polling), `/pause`,
+   `/disable`, `/reset`, `/wakeup`. Phasenreihenfolge an der Box prüfen. **Limit-Test an der
+   Wallbox** (6.3), Ergebnis in den Plan.
+4. **Erweiterungen:** `/evcc/limit` (NVS, Begrenzung, Korrektur im Polling, angepasst an das
+   Ergebnis von 6.3), `/pause`,
    `/resume`, Felder `status`/`enabled`/`power_w`; Weboberfläche; evcc-Konfiguration testen.
 5. **Timer** mit SNTP, OpenAPI, README, Anleitung.
 
