@@ -69,13 +69,6 @@
       gap: 10px;
     }
 
-    #setup-hint pre {
-      white-space: pre-wrap;
-      word-break: break-all;
-      font-size: 12px;
-      margin: 8px 0 0;
-    }
-
     button {
       flex: 1;
       padding: 18px 6px;
@@ -125,8 +118,7 @@
       margin-bottom: 5px;
     }
 
-    .field input[type="datetime-local"],
-    .field input[type="text"] {
+    .field input[type="datetime-local"] {
       width: 100%;
       padding: 13px 12px;
       border-radius: 8px;
@@ -139,8 +131,7 @@
       -webkit-appearance: none;
     }
 
-    .field input[type="datetime-local"]:focus,
-    .field input[type="text"]:focus {
+    .field input[type="datetime-local"]:focus {
       border-color: var(--blue);
     }
 
@@ -194,14 +185,6 @@
     .dot.on  { background: #4caf50; box-shadow: 0 0 6px #4caf5088; }
     .dot.off { background: var(--muted); }
 
-    .info-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.9rem;
-      padding: 4px 0;
-    }
-    .info-row span:first-child { color: var(--muted); }
-
     /* Toast */
     #toast {
       position: fixed;
@@ -244,15 +227,7 @@
     <h1>Chargee</h1>
   </header>
 
-  <div class="card" id="setup-hint" style="display:none">
-    <div class="card-title">Setup</div>
-    <p>Setup mode (access point). Set the WLAN with the REST API, then restart:</p>
-    <pre>curl -X PUT http://192.168.4.1/credentials \
-  -d '{"ssid":"&lt;SSID&gt;","password":"&lt;password&gt;"}'
-curl http://192.168.4.1/reset</pre>
-  </div>
-
-  <div class="card wb" id="status-card">
+  <div class="card" id="status-card">
     <div class="card-title">Status</div>
     <div class="status-grid">
       <div class="stat">
@@ -263,16 +238,8 @@ curl http://192.168.4.1/reset</pre>
         <div class="stat-label">Charge Current</div>
         <div class="stat-value" id="s-amps">&mdash;</div>
       </div>
-      <div class="stat">
-        <div class="stat-label">State</div>
-        <div class="stat-value" id="s-state">&mdash;</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Power (estimated)</div>
-        <div class="stat-value" id="s-power">&mdash;</div>
-      </div>
       <div class="stat full">
-        <div class="stat-label">Phase currents I1 / I2 / I3</div>
+        <div class="stat-label">Phase Currents</div>
         <div class="stat-value" id="s-currents">&mdash;</div>
       </div>
       <div class="stat full">
@@ -283,7 +250,7 @@ curl http://192.168.4.1/reset</pre>
     </div>
   </div>
 
-  <div class="card wb">
+  <div class="card">
     <div class="card-title">Manual Control</div>
     <div class="btn-row">
       <button class="btn-stop" onclick="charge(0)">0 A</button>
@@ -292,13 +259,7 @@ curl http://192.168.4.1/reset</pre>
     </div>
   </div>
 
-  <div class="card wb">
-    <div class="card-title">Power Limit</div>
-    <div class="info-row"><span>Limit</span><span id="l-limit">&mdash;</span></div>
-    <div class="info-row"><span>Wallbox (Idefault, preliminary)</span><span id="l-box">&mdash;</span></div>
-  </div>
-
-  <div class="card wb">
+  <div class="card">
     <div class="card-title">Charge Timer &mdash; 16 A</div>
     <div class="field">
       <label>Start</label>
@@ -322,13 +283,6 @@ curl http://192.168.4.1/reset</pre>
       <button class="btn-set" onclick="setTimer()">Set Timer</button>
       <button class="btn-clr" onclick="clearTimer()">Clear Timer</button>
     </div>
-  </div>
-
-  <div class="card">
-    <div class="card-title">Device</div>
-    <div class="info-row"><span>Name</span><span id="d-name">&mdash;</span></div>
-    <div class="info-row"><span>Version</span><span id="d-version">&mdash;</span></div>
-    <div class="info-row"><span>WLAN</span><span id="d-wifi">&mdash;</span></div>
   </div>
 
   <div id="toast"></div>
@@ -407,12 +361,9 @@ curl http://192.168.4.1/reset</pre>
           aEl.textContent = (d.amps > 0) ? d.amps + ' A' : 'Off';
           aEl.className   = 'stat-value' + (d.amps > 0 ? ' connected' : '');
 
-          // State, power, phase currents
-          document.getElementById('s-state').textContent = d.evse_state + (d.enabled ? '' : ' (paused)');
-          document.getElementById('s-power').textContent = (d.power_w / 1000).toFixed(1) + ' kW';
+          // Phase currents (null: no value, e.g. state A)
           var cur = function (i) { return (i === null || i === undefined) ? '\u2013' : i.toFixed(1); };
           document.getElementById('s-currents').textContent = cur(d.i1) + ' / ' + cur(d.i2) + ' / ' + cur(d.i3) + ' A';
-          if (/^[\u2013\u2014]$/.test(document.getElementById('l-box').textContent)) updateLimit(); //(box values known only after the first polling)
 
           // Timer
           var ts = document.getElementById('s-timer-state');
@@ -428,7 +379,7 @@ curl http://192.168.4.1/reset</pre>
           }
         })
         .catch(function () {
-          ['s-vehicle', 's-amps', 's-state', 's-power', 's-currents', 's-timer-state'].forEach(function (id) {
+          ['s-vehicle', 's-amps', 's-currents', 's-timer-state'].forEach(function (id) {
             document.getElementById(id).textContent = 'n/a';
           });
           document.getElementById('s-timer-detail').textContent = '';
@@ -436,32 +387,17 @@ curl http://192.168.4.1/reset</pre>
     }
 
     updateStatus();
-    var statusTid = setInterval(updateStatus, 5000);
+    setInterval(updateStatus, 5000);
 
     // --- Manual control ---
 
     function charge(amps) {
       fetch('/evcc/charge?amps=' + amps)
-        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-        .then(function (d) {
-          toast('ok', d.amps > 0 ? 'Charge current set to ' + d.amps + ' A' + (d.amps < amps ? ' (limit)' : '') : 'Charging off');
-          updateStatus();
+        .then(function (r) {
+          if (r.ok) { toast('ok', 'Charge current set to ' + amps + ' A'); updateStatus(); }
+          else        toast('err', 'Error ' + r.status);
         })
-        .catch(function (e) { toast('err', typeof e === 'number' ? 'Error ' + e : 'Request failed'); });
-    }
-
-    // --- Power limit ---
-
-    function showLimit(d) {
-      document.getElementById('l-limit').textContent = d.max_amps + ' A (' + (d.max_power_w / 1000).toFixed(2) + ' kW)';
-      document.getElementById('l-box').textContent = (d.box_max_amps !== undefined) ? d.box_max_amps + ' A' : '\u2013';
-    }
-
-    function updateLimit() {
-      fetch('/evcc/limit')
-        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-        .then(showLimit)
-        .catch(function () {});
+        .catch(function () { toast('err', 'Request failed'); });
     }
 
     // --- Timer control ---
@@ -493,31 +429,6 @@ curl http://192.168.4.1/reset</pre>
         })
         .catch(function () { toast('err', 'Request failed'); });
     }
-
-    // --- Device and WLAN (system API, as smartmeter-esp01) ---
-
-    function updateDevice() {
-      fetch('/sysinfo')
-        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-        .then(function (d) {
-          document.getElementById('d-name').textContent = d.name;
-          document.getElementById('d-version').textContent = d.version;
-          var w = d.wifi || {};
-          document.getElementById('d-wifi').textContent = w.ssid ? (w.ssid + ' (' + w.rssi + ' dBm)') : 'not connected';
-          if (!d.modbus) setupMode(); //onboarding: no wallbox, hint for the REST API
-        })
-        .catch(function () {});
-    }
-
-    function setupMode() {
-      document.querySelectorAll('.wb').forEach(function (el) { el.style.display = 'none'; });
-      var hint = document.getElementById('setup-hint');
-      hint.style.display = '';
-      clearInterval(statusTid);
-    }
-
-    updateDevice();
-    updateLimit();
 
     // --- Toast ---
 
