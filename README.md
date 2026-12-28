@@ -169,6 +169,21 @@ curl -s http://<ip>/sysinfo                     # Abschnitt "modbus": Zähler ok
 vertauscht?), Abschluss und Bias prüfen. `lrc_error` oder `format_error`: Störungen oder falsche
 Baudrate/Parität.
 
+## Test ohne Wallbox (Simulator)
+
+`tools/abl_sim.py` antwortet auf einer seriellen Schnittstelle wie eine eMH1 (braucht `pyserial`).
+Den UART des ESP-01 direkt an einen USB-Seriell-Adapter (z. B. ESP-Prog) hängen, ohne
+RS-485-Transceiver (DE an GPIO0 bleibt dann ohne Wirkung):
+
+```
+tools/abl_sim.py /dev/ttyUSB1                          # antwortet auf alles, zeigt die Frames
+tools/abl_sim.py /dev/ttyUSB1 --sleepy 3 --bad-lrc 3   # schlafende Box, jede 3. Antwort mit falscher LRC
+tools/abl_sim.py /dev/ttyUSB1 --charging               # Fahrzeug lädt (C2, Phasenströme)
+```
+
+Achtung beim ESP-Prog: Linux setzt beim Öffnen des Ports kurz DTR/RTS, die Auto-Reset-Schaltung
+startet den ESP-01 dann neu (danach wieder 20 s Taster-Fenster, `/evcc/*` antwortet so lange 503).
+
 ## Tests (Host)
 
 Der Modbus-Code in `main/modbus/` (Frames bauen und prüfen) hat keine SDK-Abhängigkeit und wird

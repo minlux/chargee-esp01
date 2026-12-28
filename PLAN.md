@@ -434,6 +434,11 @@ doc/openapi.yaml          aus chargee, angepasst
    falsche LRC (richtig `DB`); echte Mitschnitte passen zur normalen LRC. Ohne UART-Treiber des
    SDK: Senden und Empfangen direkt über die FIFOs (Empfang per Polling einmal pro Tick, die
    FIFO mit 128 Byte fasst jede Antwort), keine Interrupts auf UART0.*
+   *Getestet am ESP-01 über ESP-Prog mit `tools/abl_sim.py` (2026-12-28): Lesen 85–130 ms pro
+   Anfrage, zweiter Versuch bei schlafender Box (ca. 1,2 s), LRC-Fehler, Exception, Timeout
+   (2 × 1 s), 503 im Taster-Fenster, Zähler in `/sysinfo`, Log-Meldungen. HTTP bleibt unter Last
+   ansprechbar; mehr als 8 gleichzeitige Verbindungen weist lwIP ab (`CONFIG_LWIP_MAX_SOCKETS=8`).
+   Offen: Test an der echten Box mit RS-485-Transceiver (Umschaltzeit von DE).*
 3. **chargee-API:** `/evcc/info`, `/status` (Polling, Zwischenspeicher), `/charge`, `/enable`,
    `/disable`, `/reset`, `/wakeup`. Phasenreihenfolge an der Box prüfen. **Limit-Test an der
    Wallbox** (6.3), Ergebnis in den Plan.
