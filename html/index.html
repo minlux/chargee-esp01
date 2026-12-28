@@ -237,7 +237,12 @@
     <h1>Chargee</h1>
   </header>
 
-  <div class="card" id="status-card">
+  <div class="card" id="setup-hint" style="display:none">
+    <div class="card-title">Setup</div>
+    <p>Setup mode (access point). Enter the WLAN below, save and restart.</p>
+  </div>
+
+  <div class="card wb" id="status-card">
     <div class="card-title">Status</div>
     <div class="status-grid">
       <div class="stat">
@@ -248,6 +253,18 @@
         <div class="stat-label">Charge Current</div>
         <div class="stat-value" id="s-amps">&mdash;</div>
       </div>
+      <div class="stat">
+        <div class="stat-label">State</div>
+        <div class="stat-value" id="s-state">&mdash;</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Power (estimated)</div>
+        <div class="stat-value" id="s-power">&mdash;</div>
+      </div>
+      <div class="stat full">
+        <div class="stat-label">Phase currents I1 / I2 / I3</div>
+        <div class="stat-value" id="s-currents">&mdash;</div>
+      </div>
       <div class="stat full">
         <div class="stat-label">Timer</div>
         <div class="stat-value" id="s-timer-state">&mdash;</div>
@@ -256,16 +273,33 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card wb">
     <div class="card-title">Manual Control</div>
     <div class="btn-row">
       <button class="btn-stop" onclick="charge(0)">0 A</button>
       <button class="btn-mid"  onclick="charge(8)">8 A</button>
       <button class="btn-go"   onclick="charge(16)">16 A</button>
     </div>
+    <div class="btn-row">
+      <button class="btn-clr" onclick="command('pause', 'Paused')">Pause</button>
+      <button class="btn-set" onclick="command('resume', 'Resumed')">Resume</button>
+    </div>
   </div>
 
-  <div class="card">
+  <div class="card wb">
+    <div class="card-title">Power Limit</div>
+    <div class="info-row"><span>Limit</span><span id="l-limit">&mdash;</span></div>
+    <div class="info-row"><span>Wallbox (Idefault, preliminary)</span><span id="l-box">&mdash;</span></div>
+    <div class="field">
+      <label>Max. current per phase (6 &ndash; 32 A, 16 A = 11 kW)</label>
+      <input type="text" id="l-amps" inputmode="numeric" placeholder="e.g. 16">
+    </div>
+    <div class="btn-row">
+      <button class="btn-set" onclick="setLimit()">Save Limit</button>
+    </div>
+  </div>
+
+  <div class="card wb">
     <div class="card-title">Charge Timer &mdash; 16 A</div>
     <div class="field">
       <label>Start</label>
@@ -298,7 +332,7 @@
     <div class="info-row"><span>WLAN</span><span id="d-wifi">&mdash;</span></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="wifi-card">
     <div class="card-title">WLAN</div>
     <div class="field">
       <label>SSID (2.4 GHz)</label>
@@ -390,6 +424,13 @@
           aEl.textContent = (d.amps > 0) ? d.amps + ' A' : 'Off';
           aEl.className   = 'stat-value' + (d.amps > 0 ? ' connected' : '');
 
+          // State, power, phase currents
+          document.getElementById('s-state').textContent = d.evse_state + (d.enabled ? '' : ' (paused)');
+          document.getElementById('s-power').textContent = (d.power_w / 1000).toFixed(1) + ' kW';
+          var cur = function (i) { return (i === null || i === undefined) ? '\u2013' : i.toFixed(1); };
+          document.getElementById('s-currents').textContent = cur(d.i1) + ' / ' + cur(d.i2) + ' / ' + cur(d.i3) + ' A';
+          if (/^[\u2013\u2014]$/.test(document.getElementById('l-box').textContent)) updateLimit(); //(box values known only after the first polling)
+
           // Timer
           var ts = document.getElementById('s-timer-state');
           var td = document.getElementById('s-timer-detail');
@@ -404,7 +445,7 @@
           }
         })
         .catch(function () {
-          ['s-vehicle', 's-amps', 's-timer-state'].forEach(function (id) {
+          ['s-vehicle', 's-amps', 's-state', 's-power', 's-currents', 's-timer-state'].forEach(function (id) {
             document.getElementById(id).textContent = 'n/a';
           });
           document.getElementById('s-timer-detail').textContent = '';
@@ -412,15 +453,51 @@
     }
 
     updateStatus();
-    setInterval(updateStatus, 5000);
+    var statusTid = setInterval(updateStatus, 5000);
 
     // --- Manual control ---
 
     function charge(amps) {
       fetch('/evcc/charge?amps=' + amps)
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(function (d) {
+          toast('ok', d.amps > 0 ? 'Charge current set to ' + d.amps + ' A' + (d.amps < amps ? ' (limit)' : '') : 'Charging off');
+          updateStatus();
+        })
+        .catch(function (e) { toast('err', typeof e === 'number' ? 'Error ' + e : 'Request failed'); });
+    }
+
+    function command(cmd, text) {
+      fetch('/evcc/' + cmd)
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(function (d) {
+          toast('ok', text + (d.amps > 0 ? ' (' + d.amps + ' A)' : ''));
+          updateStatus();
+        })
+        .catch(function (e) { toast('err', typeof e === 'number' ? 'Error ' + e : 'Request failed'); });
+    }
+
+    // --- Power limit ---
+
+    function showLimit(d) {
+      document.getElementById('l-limit').textContent = d.max_amps + ' A (' + (d.max_power_w / 1000).toFixed(2) + ' kW)';
+      document.getElementById('l-box').textContent = (d.box_max_amps !== undefined) ? d.box_max_amps + ' A' : '\u2013';
+    }
+
+    function updateLimit() {
+      fetch('/evcc/limit')
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(showLimit)
+        .catch(function () {});
+    }
+
+    function setLimit() {
+      var amps = parseInt(document.getElementById('l-amps').value, 10);
+      if (!(amps >= 6 && amps <= 32)) { toast('warn', '6 to 32 A'); return; }
+      fetch('/evcc/limit', { method: 'PUT', body: JSON.stringify({ max_amps: amps }) })
         .then(function (r) {
-          if (r.ok) { toast('ok', 'Charge current set to ' + amps + ' A'); updateStatus(); }
-          else        toast('err', 'Error ' + r.status);
+          if (r.ok) return r.json().then(function (d) { showLimit(d); toast('ok', 'Limit set to ' + d.max_amps + ' A'); updateStatus(); });
+          return r.text().then(function (t) { toast('err', 'Error ' + r.status + (t ? ': ' + t : '')); });
         })
         .catch(function () { toast('err', 'Request failed'); });
     }
@@ -466,6 +543,7 @@
           var w = d.wifi || {};
           document.getElementById('d-wifi').textContent = w.ssid ? (w.ssid + ' (' + w.rssi + ' dBm)') : 'not connected';
           if (w.ssid) document.getElementById('w-ssid').placeholder = w.ssid + ' (empty: unchanged)';
+          if (!d.modbus) setupMode(); //onboarding: no wallbox, WLAN first
         })
         .catch(function () {});
     }
@@ -491,7 +569,16 @@
         .catch(function () { toast('err', 'Request failed'); });
     }
 
+    function setupMode() {
+      document.querySelectorAll('.wb').forEach(function (el) { el.style.display = 'none'; });
+      var hint = document.getElementById('setup-hint');
+      hint.style.display = '';
+      hint.parentNode.insertBefore(document.getElementById('wifi-card'), hint.nextSibling);
+      clearInterval(statusTid);
+    }
+
     updateDevice();
+    updateLimit();
 
     // --- Toast ---
 

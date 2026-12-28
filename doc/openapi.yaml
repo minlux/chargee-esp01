@@ -270,6 +270,24 @@ paths:
                   age_ms:
                     type: integer
                     description: Age of the values
+                  status:
+                    type: string
+                    enum: [A, B, C, D, E, F]
+                    description: >
+                      State for evcc (IEC 61851). E0 (outlet disabled) is
+                      reported as B with a vehicle connected, else as A.
+                  enabled:
+                    type: boolean
+                    description: Charging allowed (Icmax < 100 % and outlet not disabled)
+                  setpoint_amps:
+                    type: integer
+                    description: Requested current for resume (not limited)
+                  max_amps:
+                    type: integer
+                    description: Limit per phase (/evcc/limit)
+                  power_w:
+                    type: integer
+                    description: Estimate, sum of the phase currents × 230 V
               example:
                 evse_state: C2
                 ev_connected: true
@@ -283,6 +301,11 @@ paths:
                 en2: false
                 timer: {state: 0, amps: 0, start: 0, stop: 0}
                 age_ms: 1370
+                status: C
+                enabled: true
+                setpoint_amps: 16
+                max_amps: 16
+                power_w: 10971
         "503":
           description: Modbus not active, no values yet, or wallbox doesn't answer (older than 30 s)
 
@@ -291,8 +314,9 @@ paths:
       summary: Set the charging current (Icmax, register 0x0014)
       description: >
         `amps=0` switches charging off (duty cycle 100 %). 1..5 A become 6 A
-        (minimum of IEC 61851), more than 51 A become 51 A. The wallbox
-        itself limits it to Idefault.
+        (minimum of IEC 61851), more than `max_amps` (/evcc/limit) becomes
+        `max_amps`. The wallbox itself limits it to Idefault. A current > 0
+        is remembered as setpoint for /evcc/resume (not limited).
       tags: [Wallbox]
       parameters:
         - name: amps
@@ -389,6 +413,137 @@ paths:
                 $ref: "#/components/schemas/ModbusError"
         "503":
           description: Modbus not active (button window, onboarding) or queue full
+
+  /evcc/pause:
+    get:
+      summary: Pause charging (Icmax 100 %)
+      description: >
+        Charging off without changing the state of the outlet; the setpoint stays for resume.
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "500":
+          description: No valid answer from the wallbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModbusError"
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
+
+  /evcc/resume:
+    get:
+      summary: Resume charging with the setpoint
+      description: >
+        Writes the setpoint (last current > 0 of /evcc/charge or /evcc/maxcurrent, default 6 A), limited to max_amps.
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "500":
+          description: No valid answer from the wallbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModbusError"
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
+
+  /evcc/maxcurrent:
+    get:
+      summary: Set the charging current (for evcc)
+      description: >
+        Like /evcc/charge, but while charging is paused (/evcc/pause or
+        charge?amps=0) only the setpoint is stored and nothing is written:
+        evcc sets the current also while charging is disabled.
+      tags: [Wallbox]
+      parameters:
+        - name: amps
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          example: 10
+      responses:
+        "200":
+          description: Written, or only stored (paused)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/WriteResult"
+                  - type: object
+                    properties:
+                      amps:
+                        type: integer
+                        enum: [0]
+                      setpoint_amps:
+                        type: integer
+                      paused:
+                        type: boolean
+                        enum: [true]
+        "400":
+          description: amps missing or < 1
+        "500":
+          description: No valid answer from the wallbox
+        "503":
+          description: Modbus not active (button window, onboarding) or queue full
+
+  /evcc/limit:
+    get:
+      summary: Power limit
+      tags: [Wallbox]
+      responses:
+        "200":
+          description: Limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Limit"
+    put:
+      summary: Set the power limit (stored in the NVS)
+      description: >
+        Either `max_amps` (6..32 A per phase) or `max_power_w` (converted
+        with 3 × 230 V and rounded: 11000 W -> 16 A). A lower limit is
+        written to the wallbox right away (by the polling).
+      tags: [Wallbox]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                max_amps:
+                  type: integer
+                  minimum: 6
+                  maximum: 32
+                max_power_w:
+                  type: number
+            examples:
+              amps:
+                value: {max_amps: 16}
+              power:
+                value: {max_power_w: 11000}
+      responses:
+        "200":
+          description: New limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Limit"
+        "400":
+          description: Not exactly one of max_amps or max_power_w, or out of range
 
   /evcc/wakeup:
     get:
@@ -597,15 +752,44 @@ components:
               type: integer
               description: Time since the last valid answer (missing, if there was none yet)
 
+    Limit:
+      type: object
+      properties:
+        max_amps:
+          type: integer
+        max_power_w:
+          type: integer
+          description: max_amps × 3 × 230 V
+        box_max_amps:
+          type: integer
+          description: Idefault of the wallbox (preliminary, 2nd word of 0x000F; only with valid polling)
+        box_icmax_amps:
+          type: integer
+          description: Icmax as reported by the wallbox (0 = off)
+        box_limits_raw:
+          type: array
+          items:
+            type: string
+          description: Raw 0x000F..0x0013 (hex)
+      example:
+        max_amps: 16
+        max_power_w: 11040
+        box_max_amps: 16
+        box_icmax_amps: 10
+        box_limits_raw: ["0F3F", "010B", "00A7", "00A7", "00A7"]
+
     WriteResult:
       type: object
       properties:
         amps:
           type: integer
-          description: Only /evcc/charge, current as written
+          description: Only for Icmax (charge, maxcurrent, pause, resume), current as written
         duty_cycle:
           type: number
-          description: Only /evcc/charge, duty cycle as written [%]
+          description: Only for Icmax, duty cycle as written [%]
+        max_amps:
+          type: integer
+          description: Only for Icmax, the limit
         dbg:
           $ref: "#/components/schemas/ModbusDbg"
 

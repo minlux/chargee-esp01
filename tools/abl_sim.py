@@ -36,10 +36,10 @@ class Wallbox:
     Icmax (0x0014). Idefault is 16 A (0x010B): the duty cycle Ic is limited to it."""
     IDEFAULT = 0x010B
 
-    def __init__(self, ev: bool = False):
+    def __init__(self, ev: bool = False, icmax: int = 1000):
         self.ev = ev
         self.enabled = True
-        self.icmax = 1000          # duty * 10 as set by 0x0014; 1000 = no current allowed
+        self.icmax = icmax         # duty * 10 as set by 0x0014; 1000 = no current allowed
 
     def ic(self) -> int:
         """duty cycle Ic (0.1 %), as reported in 0x002E"""
@@ -136,11 +136,13 @@ def main():
                         help="no answer to the first request after S seconds without traffic")
     parser.add_argument("--bad-lrc", type=int, default=0, metavar="N", help="every N-th answer with a wrong LRC")
     parser.add_argument("--delay", type=float, default=0.005, help="answer delay in s (default 0.005)")
+    parser.add_argument("--icmax", type=int, default=1000, metavar="DUTY",
+                        help="Icmax at start in 0.1 %% (e.g. 267 = 16 A, like after a power cycle; default 1000 = off)")
     parser.add_argument("--ev", action="store_true",
                         help="vehicle connected: B2, charges (C2, phase currents) when Icmax allows it")
     args = parser.parse_args()
 
-    box = Wallbox(args.ev)
+    box = Wallbox(args.ev, args.icmax)
 
     port = serial.Serial()
     port.port = args.port

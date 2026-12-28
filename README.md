@@ -8,10 +8,11 @@ bereit (Wallbox-Teil wie im CC3200-Projekt *chargee*). Plan und Entscheidungen:
 Basis ist die Firmware von *smartmeter-esp01* (ESP8266_RTOS_SDK, Mongoose, Onboarding per
 Taster, signiertes OTA).
 
-**Stand: Meilenstein 3** (chargee-API). WLAN, Onboarding, OTA, Log über `/log-stream`, der
-Modbus-Treiber und die Wallbox-API von chargee (`/evcc/status`, `/charge` …) sind da und am
-ESP-01 gegen den Simulator (`tools/abl_sim.py`) getestet, aber noch nicht an der echten Wallbox.
-Leistungsbegrenzung (`/evcc/limit`) folgt in M4, Timer in M5.
+**Stand: Meilenstein 4** (ohne die Teile, die vom Test an der Box abhängen). WLAN, Onboarding,
+OTA, Log über `/log-stream`, der Modbus-Treiber, die Wallbox-API von chargee, die
+Leistungsbegrenzung (`/evcc/limit`), Pause/Fortsetzen und die evcc-Anbindung sind da und am
+ESP-01 gegen den Simulator (`tools/abl_sim.py`) getestet, aber noch nicht an der echten Wallbox
+und nicht mit evcc. Timer folgt in M5.
 
 ## Hardware
 
@@ -96,7 +97,9 @@ curl -i -X PUT --data-binary @build/chargee.signed.bin http://<ip>/firmware
 curl -i http://<ip>/reset
 ```
 
-Bei ungültiger Signatur antwortet das Gerät mit `403`, und die laufende Firmware bleibt aktiv.
+Bei ungültiger Signatur (gültiges Image, aber nicht oder mit anderem Schlüssel signiert) antwortet
+das Gerät mit `403`, bei beschädigtem oder abgeschnittenem Image mit `502` (Prüfsumme des Images).
+In beiden Fällen bleibt die laufende Firmware aktiv.
 
 ## Bedienung
 
@@ -160,11 +163,33 @@ Siehe [doc/openapi.yaml](doc/openapi.yaml). Ansehen mit `doc/serve.sh` und dann
 | GET | `/evcc/enable` / `/evcc/disable` | Ausgang entsperren / sperren |
 | GET | `/evcc/reset` | Wallbox zurücksetzen |
 | GET | `/evcc/wakeup` | Fahrzeug wecken (sperren, 3 s, entsperren) |
+| GET | `/evcc/pause` / `/evcc/resume` | Laden unterbrechen / mit gemerktem Strom fortsetzen |
+| GET | `/evcc/maxcurrent?amps=N` | für evcc: Strom setzen, in der Pause nur merken |
+| GET/PUT | `/evcc/limit` | Leistungsbegrenzung: `{"max_amps":16}` oder `{"max_power_w":11000}` |
 | GET | `/evcc/rdreg?reg=&cnt=` | Register der Wallbox roh lesen (Debug) |
 
 Bis der Modbus-Treiber läuft (Taster-Fenster) und im Onboarding antworten die `/evcc/*`-Endpunkte
-mit `503`, ebenso `/evcc/status`, wenn die Werte älter als 30 s sind. Begrenzung (`/evcc/limit`),
-`/pause`, `/resume` folgen in M4, siehe [PLAN.md](PLAN.md).
+mit `503`, ebenso `/evcc/status`, wenn die Werte älter als 30 s sind.
+
+### Leistungsbegrenzung
+
+Die Grenze gilt pro Phase und wird im NVS gespeichert (Standard 16 A = 11 kW bei 3 × 230 V).
+Jeder Ladestrom, auch von evcc, wird darauf begrenzt. Meldet die Box beim Polling mehr als
+gewollt (z. B. nach einem Stromausfall der Box), schreibt das Modul den Wert sofort neu.
+
+```
+curl -s http://<ip>/evcc/limit
+curl -s -X PUT http://<ip>/evcc/limit -d '{"max_power_w":11000}'   # -> 16 A
+curl -s -X PUT http://<ip>/evcc/limit -d '{"max_amps":10}'
+```
+
+Fällt das Modul aus, gilt die Grenze der Box selbst (Idefault, einstellbar nur mit der
+ABL-Software CONFCAB). Wer ganz sicher gehen will, stellt Idefault dort auf denselben Wert.
+
+## evcc
+
+Lader-Typ `custom` mit dem HTTP-Plugin, Konfiguration: [`doc/evcc.yaml`](doc/evcc.yaml).
+Die Adresse anpassen und im Ladepunkt `maxcurrent` auf die Grenze des Moduls setzen.
 
 ### Modbus prüfen
 

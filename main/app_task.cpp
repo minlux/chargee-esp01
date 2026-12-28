@@ -505,6 +505,7 @@ static void restart_into_onboarding(void)
 static void operation(void)
 {
     operating = true;
+    app_wallbox_init(); //limit from the NVS
 
     {
         const char * const ssid = credentials.getStringValue("ssid");

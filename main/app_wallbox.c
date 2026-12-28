@@ -12,12 +12,16 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "nvs.h"
+#include "e82_nvs.h"
 #include "app_modbus.h"
 #include "app_wallbox.h"
 
 
 /* -- Types --------------------------------------------------------------- */
-enum { JOB_STATUS, JOB_LIMITS, JOB_INFO, JOB_SERIAL, JOB_COUNT };
+enum { JOB_STATUS, JOB_LIMITS, JOB_INFO, JOB_SERIAL, JOB_CORRECT, JOB_COUNT };
+
+#define NVS_KEY_MAX_AMPS    "max_amps"  //u8
 
 
 /* -- (Module) Global Variables ------------------------------------------- */
@@ -32,9 +36,15 @@ static volatile bool soon;
 static unsigned failRounds;             //rounds without valid status in a row
 static bool everOk;
 static app_wallbox_t cache;
+static volatile unsigned maxAmps = APP_WALLBOX_AMPS_DEFAULT;
+static volatile unsigned setpointAmps = APP_WALLBOX_AMPS_MIN;
+static volatile int targetAmps = -1;    //last written current (0: off); -1: nothing written since the start
+static volatile bool correcting;        //JOB_CORRECT submitted, not done yet
 
 
 /* -- Implementation ------------------------------------------------------ */
+static void correct(uint16_t icmax);
+
 
 uint32_t app_wallbox_time_ms(void)
 {
@@ -66,6 +76,7 @@ static void job_done(app_modbus_job_t * job)
             cache.statusMs = app_wallbox_time_ms();
         }
         portEXIT_CRITICAL();
+        if (roundOk) correct(job->regs[3]); //(Icmax as set, 4th register of 0x000F)
         if (roundOk)
         {
             if (!everOk || (failRounds >= APP_WALLBOX_FAIL_ROUNDS))
@@ -119,6 +130,18 @@ static void job_done(app_modbus_job_t * job)
             ESP_LOGI(TAG, "serial number %s", serial);
         }
         break;
+
+    case JOB_CORRECT:
+        correcting = false;
+        if (ok)
+        {
+            app_wallbox_poll_soon(); //check the result
+        }
+        else
+        {
+            ESP_LOGW(TAG, "correction of Icmax failed (%s)", app_modbus_status_str(job->status));
+        }
+        return; //(not part of a polling round, not counted in pending)
     }
 
     portENTER_CRITICAL();
@@ -167,6 +190,105 @@ void app_wallbox_poll(void)
     roundStatusOk = false;
     submit(JOB_STATUS, 0x002Eu, 5u);
     submit(JOB_LIMITS, 0x000Fu, 5u);
+}
+
+
+//the wallbox allows more than the target (e.g. after its power cycle, or a lowered limit): write the target again
+static void correct(uint16_t icmax)
+{
+    const unsigned reported = app_wallbox_duty_to_amps(icmax); //(0: off)
+    const int target = targetAmps;
+    const unsigned want = (target < 0) ? maxAmps : app_wallbox_clamp((unsigned)target);
+    if ((reported <= want) || correcting) return;
+
+    ESP_LOGW(TAG, "wallbox allows %u A, more than %u A%s: write %u A", reported, want,
+        (target < 0) ? " (limit)" : "", want);
+    app_modbus_job_t * const job = &jobs[JOB_CORRECT];
+    memset(job, 0, sizeof(*job));
+    job->fc = ABL_ASCII_FC_WRITE;
+    job->reg = APP_WALLBOX_REG_ICMAX;
+    job->value = app_wallbox_amps_to_duty(want);
+    job->done = &job_done;
+    job->argId = JOB_CORRECT;
+    correcting = true;
+    if (!app_modbus_submit(job)) correcting = false; //(next round tries again)
+}
+
+
+void app_wallbox_init(void)
+{
+    uint8_t amps = 0;
+    if ((nvs_get_u8(e82nvs, NVS_KEY_MAX_AMPS, &amps) == ESP_OK) &&
+        (amps >= APP_WALLBOX_AMPS_MIN) && (amps <= APP_WALLBOX_AMPS_MAX))
+    {
+        maxAmps = amps;
+    }
+    ESP_LOGI(TAG, "limit %u A (%u W)", maxAmps, maxAmps * 3u * APP_WALLBOX_VOLTAGE);
+}
+
+
+unsigned app_wallbox_get_max_amps(void)
+{
+    return maxAmps;
+}
+
+
+bool app_wallbox_set_max_amps(unsigned amps)
+{
+    if ((amps < APP_WALLBOX_AMPS_MIN) || (amps > APP_WALLBOX_AMPS_MAX)) return false;
+    if (amps != maxAmps)
+    {
+        if ((nvs_set_u8(e82nvs, NVS_KEY_MAX_AMPS, (uint8_t)amps) != ESP_OK) || (nvs_commit(e82nvs) != ESP_OK))
+        {
+            ESP_LOGE(TAG, "storing the limit failed");
+            return false;
+        }
+        ESP_LOGI(TAG, "limit %u A -> %u A", maxAmps, amps);
+        maxAmps = amps;
+    }
+    app_wallbox_poll_soon(); //a lower limit is written by the correction in the polling
+    return true;
+}
+
+
+unsigned app_wallbox_clamp(unsigned amps)
+{
+    if (amps == 0) return 0;
+    if (amps < APP_WALLBOX_AMPS_MIN) amps = APP_WALLBOX_AMPS_MIN;
+    if (amps > maxAmps) amps = maxAmps;
+    return amps;
+}
+
+
+void app_wallbox_written(unsigned amps)
+{
+    targetAmps = (int)amps;
+}
+
+
+void app_wallbox_set_setpoint(unsigned amps)
+{
+    if (amps == 0) return;
+    if (amps < APP_WALLBOX_AMPS_MIN) amps = APP_WALLBOX_AMPS_MIN;
+    if (amps > APP_WALLBOX_AMPS_MAX) amps = APP_WALLBOX_AMPS_MAX;
+    setpointAmps = amps;
+}
+
+
+unsigned app_wallbox_get_setpoint(void)
+{
+    return setpointAmps;
+}
+
+
+bool app_wallbox_is_paused(void)
+{
+    const int target = targetAmps;
+    if (target >= 0) return (target == 0);
+    portENTER_CRITICAL();
+    const bool off = cache.statusValid && (cache.limits[3] >= APP_WALLBOX_DUTY_OFF);
+    portEXIT_CRITICAL();
+    return off;
 }
 
 

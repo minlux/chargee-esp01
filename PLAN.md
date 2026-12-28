@@ -251,6 +251,7 @@ Weboberfläche ist unter `/` eingebaut (siehe 8).
 | PUT | `/evcc/limit` | `{"max_amps":16}` **oder** `{"max_power_w":11000}`, gespeichert im NVS |
 | GET | `/evcc/pause` | Laden unterbrechen (0x14 = 1000), gemerkter Strom bleibt |
 | GET | `/evcc/resume` | Laden mit gemerktem Strom fortsetzen (Standard 6 A, begrenzt) |
+| GET | `/evcc/maxcurrent?amps=N` | für evcc: wie `/charge`, aber in der Pause nur den Strom merken (siehe 9) |
 
 ### 7.4 `/evcc/status` (erweitert)
 
@@ -293,61 +294,33 @@ dazu eine Karte „Device“ (Name, Version, WLAN aus `/sysinfo`) und eine Karte
 (`PUT /credentials`, Neustart). Die Wallbox-Karten zeigen bis M3 „n/a“, weil es `/evcc/*` noch
 nicht gibt; im Onboarding bleibt das so.
 
-Erweiterungen in M4: Phasenströme und Leistung, Pause/Fortsetzen, Grenze
-`max_amps`/`max_power_w`.
+Erweiterungen in M4 (umgesetzt): Zustand, Phasenströme und geschätzte Leistung, Pause/Fortsetzen,
+Karte „Power Limit“ (`max_amps`, Anzeige `max_power_w` und Idefault der Box). Im Onboarding
+(`/sysinfo` ohne `modbus`) blendet die Seite die Wallbox-Karten aus und zeigt die WLAN-Karte oben.
 
 ## 9. evcc
 
 evcc-Lader-Typ `custom` mit HTTP-Plugin auf dieser API (kein Sponsor-Token nötig, kein
-transparenter TCP-Port). Entwurf, kommt nach dem Test in die README:
+transparenter TCP-Port). Die fertige Konfiguration steht in [`doc/evcc.yaml`](doc/evcc.yaml).
 
-```yaml
-chargers:
-  - name: wallbox
-    type: custom
-    status:
-      source: http
-      uri: http://<ip>/evcc/status
-      jq: .status
-      cache: 1s
-    enabled:
-      source: http
-      uri: http://<ip>/evcc/status
-      jq: .enabled
-      cache: 1s
-    enable:
-      source: http
-      uri: "http://<ip>/evcc/{{if .enable}}resume{{else}}pause{{end}}"
-    maxcurrent:
-      source: http
-      uri: "http://<ip>/evcc/charge?amps={{.maxcurrent}}"
-    wakeup:
-      source: http
-      uri: http://<ip>/evcc/wakeup
-    currents:
-      - source: http
-        uri: http://<ip>/evcc/status
-        jq: .i1
-        cache: 1s
-      - source: http
-        uri: http://<ip>/evcc/status
-        jq: .i2
-        cache: 1s
-      - source: http
-        uri: http://<ip>/evcc/status
-        jq: .i3
-        cache: 1s
-    power:
-      source: http
-      uri: http://<ip>/evcc/status
-      jq: .power_w
-      cache: 1s
-```
+Geprüft in der evcc-Doku (`docs.evcc.io/de/reference/plugins`, `/de/user-defined-devices`) und im
+Quellcode (`charger/charger.go`, `plugin/http.go`), 2026-12-28:
 
-Offen und vor M4 im evcc-Code zu prüfen: die Template-Syntax für Setter (`{{.enable}}` oder
-`${enable}`), welche HTTP-Codes evcc als Fehler wertet und wie `null` bei `i1..i3` behandelt
-wird. evcc ruft `maxcurrent` mit Werten über `max_amps` auf, wenn dort mehr eingestellt ist.
-Die Firmware begrenzt trotzdem, besser stellt man in evcc `maxcurrent: 16` ein.
+- Pflicht sind `status` (A…F), `enabled`, `enable` und `maxcurrent`; dazu optional `power`,
+  `currents` (Liste aus genau drei Gettern), `wakeup`.
+- Setter: `uri` ist ein Go-Template, die Variable heißt wie der Schlüssel: `{{ .maxcurrent }}`,
+  `{{ if .enable }}resume{{ else }}pause{{ end }}`.
+- `cache: 1s` am HTTP-Getter: alle Getter eines Zyklus teilen sich eine Anfrage an `/evcc/status`.
+- `null` bei `i1..i3` (kein Messwert) fängt `jq: .i1 // 0` ab.
+
+**Abweichung vom Entwurf:** `maxcurrent` geht auf das neue `/evcc/maxcurrent` statt auf
+`/evcc/charge`. evcc setzt den Strom auch, wenn das Laden gerade abgeschaltet ist; `/charge`
+würde dabei Icmax schreiben und das Laden wieder starten. `/evcc/maxcurrent` merkt sich in der
+Pause nur den Strom, `resume` schreibt ihn dann.
+
+**Noch offen:** Test mit einer echten evcc-Instanz (z. B. evcc im Docker gegen den Simulator).
+Nicht belegt ist, ob evcc HTTP-Codes außer 2xx als Fehler wertet; der Quellcode von
+`util/request` wurde nicht gelesen.
 
 ## 10. Timer
 
@@ -453,6 +426,17 @@ doc/openapi.yaml          aus chargee, angepasst
 4. **Erweiterungen:** `/evcc/limit` (NVS, Begrenzung, Korrektur im Polling, angepasst an das
    Ergebnis von 6.3), `/pause`,
    `/resume`, Felder `status`/`enabled`/`power_w`; Weboberfläche; evcc-Konfiguration testen.
+   *Stand (2026-12-28): umgesetzt, was nicht von 6.3 abhängt, und am ESP-01 gegen den Simulator
+   getestet: `/evcc/limit` (A oder W, NVS, übersteht Neustart), Begrenzung aller Schreibbefehle,
+   `/pause`, `/resume`, neu `/evcc/maxcurrent` (siehe 9), Felder in `/status`, Weboberfläche,
+   `doc/evcc.yaml`. Die Korrektur im Polling schreibt neu, wenn die Box **mehr** erlaubt als
+   gewollt (Ziel: zuletzt geschriebener Strom, ohne Schreiben seit dem Start `max_amps`); das
+   gilt unabhängig davon, ob Icmax einen Neustart der Box überlebt, und erzeugt keine Schleife,
+   wenn die Box selbst nach unten begrenzt. Getestet: Grenze senken beim Laden, Box-Neustart
+   mit Icmax = Idefault (`abl_sim.py --icmax 267`). Der gemerkte Strom ist der angeforderte,
+   nicht der begrenzte; eine wieder angehobene Grenze gilt beim nächsten `resume`. Offen:
+   welches Wort von 0x0F Idefault ist (`box_max_amps` nimmt vorläufig das 2.), Test mit evcc,
+   Ergebnis 6.3.*
 5. **Timer** mit SNTP, OpenAPI, README, Anleitung.
 
 ## 14. Entscheidungen

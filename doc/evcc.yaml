@@ -1,0 +1,68 @@
+# evcc: ABL eMH1 via chargee-esp01 (REST), as charger of type "custom"
+#
+# Replace 192.168.178.173 with the address of the module (or its name in the DNS).
+# Limit: the module limits every current to max_amps (/evcc/limit, default 16 A = 11 kW), even if
+# evcc asks for more. Set maxcurrent of the loadpoint to the same value, so evcc calculates right.
+#
+# enable -> /evcc/resume or /evcc/pause (Icmax 100 %), not /evcc/enable and /evcc/disable (state E0):
+#   no state change of the wallbox, the vehicle stays in B2.
+# maxcurrent -> /evcc/maxcurrent: while paused, only the current is stored (evcc sets the current also
+#   while charging is disabled), it is written with the next enable.
+# power is an estimate: sum of the phase currents x 230 V (the wallbox has no power register).
+
+chargers:
+  - name: abl
+    type: custom
+    status:                       # A..F
+      source: http
+      uri: http://192.168.178.173/evcc/status
+      jq: .status
+      cache: 1s                   # one request for all getters of a cycle
+      timeout: 5s
+    enabled:
+      source: http
+      uri: http://192.168.178.173/evcc/status
+      jq: .enabled
+      cache: 1s
+      timeout: 5s
+    enable:
+      source: http
+      uri: "http://192.168.178.173/evcc/{{ if .enable }}resume{{ else }}pause{{ end }}"
+      timeout: 5s
+    maxcurrent:
+      source: http
+      uri: "http://192.168.178.173/evcc/maxcurrent?amps={{ .maxcurrent }}"
+      timeout: 5s
+    wakeup:                       # outlet E0 for 3 s, then A1 (answer after about 3 s)
+      source: http
+      uri: http://192.168.178.173/evcc/wakeup
+      timeout: 10s
+    power:
+      source: http
+      uri: http://192.168.178.173/evcc/status
+      jq: .power_w
+      cache: 1s
+      timeout: 5s
+    currents:                     # null (no value, e.g. state A) -> 0
+      - source: http
+        uri: http://192.168.178.173/evcc/status
+        jq: .i1 // 0
+        cache: 1s
+        timeout: 5s
+      - source: http
+        uri: http://192.168.178.173/evcc/status
+        jq: .i2 // 0
+        cache: 1s
+        timeout: 5s
+      - source: http
+        uri: http://192.168.178.173/evcc/status
+        jq: .i3 // 0
+        cache: 1s
+        timeout: 5s
+
+loadpoints:
+  - title: Garage
+    charger: abl
+    mode: pv
+    mincurrent: 6
+    maxcurrent: 16                # = max_amps of the module (11 kW)
