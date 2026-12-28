@@ -427,11 +427,13 @@ doc/openapi.yaml          aus chargee, angepasst
    Test auf der SGW2 offen.*
 2. ✅ **Modbus-ASCII:** `modbus/abl_ascii.c` mit Host-Tests (Frames aus der Know-how-Datei),
    UART0 38400 8E1 mit DE an GPIO0, Task mit Warteschlange, `/evcc/rdreg`, Zähler in
-   `/sysinfo`. Test an der Box. *Stand: baut (444 KB von 480 KB), Host-Tests grün, Test an der
+   `/sysinfo`. Test an der Box. *Stand: baut (438 KB von 480 KB), Host-Tests grün, Test an der
    Box offen. Antworten auf HTTP-Anfragen an die Box gehen verzögert raus (Verbindungs-ID merken,
    im Modbus-Task unter dem Lock von Mongoose antworten), der HTTP-Server wartet nicht auf den
    Bus. Gefunden: Das Antwortbeispiel der ABL-Doku zum Schreiben (`>011000130001D8`) hat eine
-   falsche LRC (richtig `DB`); echte Mitschnitte passen zur normalen LRC.*
+   falsche LRC (richtig `DB`); echte Mitschnitte passen zur normalen LRC. Ohne UART-Treiber des
+   SDK: Senden und Empfangen direkt über die FIFOs (Empfang per Polling einmal pro Tick, die
+   FIFO mit 128 Byte fasst jede Antwort), keine Interrupts auf UART0.*
 3. **chargee-API:** `/evcc/info`, `/status` (Polling, Zwischenspeicher), `/charge`, `/enable`,
    `/disable`, `/reset`, `/wakeup`. Phasenreihenfolge an der Box prüfen. **Limit-Test an der
    Wallbox** (6.3), Ergebnis in den Plan.

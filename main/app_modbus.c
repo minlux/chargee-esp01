@@ -3,13 +3,20 @@
    \file
    \brief Modbus-ASCII master on UART0 for the ABL eMH1 (see app_modbus.h).
 
+   No UART driver of the SDK (no interrupt, no ring buffer): the FIFOs of UART0 are accessed directly.
+   - Only uart_param_config() of the SDK is used (sets baud rate and frame format in the registers,
+     works without an installed driver). The UART interrupts stay disabled.
+   - Receive by polling the RX FIFO (128 bytes) once per tick (10 ms). At 38400 8E1, at most
+     35 characters arrive per tick; the longest answer has 45 characters. Nothing gets lost, even if
+     the task is delayed by several ticks.
+
    Direction control (DE and /RE of the transceiver on GPIO0, HIGH = transmit):
    - The request (at most 23 characters) is written into the TX FIFO (128 bytes) at once.
    - The task waits (busy, but preemptible) until only the last character is left in the FIFO. Then,
      with interrupts disabled, until the FIFO is empty and one character time (11 bit at 8E1) more,
      so the stop bit of the last character is out. Then DE goes LOW. The ESP8266 has no "TX done"
-     flag; uart_wait_tx_done() of the SDK waits only 10 bit times, which is too short for 8E1.
-   - While DE is HIGH, the receiver is disabled (/RE), RX may float: the RX buffer is flushed
+     flag (and uart_wait_tx_done() of the SDK would wait only 10 bit times, too short for 8E1).
+   - While DE is HIGH, the receiver is disabled (/RE), RX may float: the RX FIFO is reset
      after the switch. Characters before the start character of the answer ('>') are ignored.
 */
 //-----------------------------------------------------------------------------
@@ -33,8 +40,9 @@
 /* -- Defines ------------------------------------------------------------- */
 #define DE_GPIO                 (GPIO_NUM_0)
 #define UART_PORT               (UART_NUM_0)
+#define UART_DEV                (uart0)
+#define FIFO_SIZE               (128u)
 #define CHAR_TIME_US            ((11u * 1000000u + APP_MODBUS_BAUDRATE - 1u) / APP_MODBUS_BAUDRATE) //8E1: 11 bit -> 287 us
-#define RX_BUFFER_SIZE          (256)
 #define TASK_STACK_SIZE         (3u * 1024u)
 #define TASK_PRIO               (5)     //above the mongoose task (4): the switch of DE must be in time
 
@@ -54,23 +62,31 @@ static uint32_t time_ms(void)
 }
 
 
-//send a frame (incl. CR LF) and switch back to receive after the last stop bit
+static void rx_fifo_reset(void)
+{
+    UART_DEV.conf0.rxfifo_rst = 1;
+    UART_DEV.conf0.rxfifo_rst = 0;
+}
+
+
+//send a frame (incl. CR LF, at most FIFO_SIZE) and switch back to receive after the last stop bit
 static void send_frame(const char * frame, size_t len)
 {
-    volatile uart_dev_t * const uart = &uart0;
-
-    uart_flush_input(UART_PORT);
+    rx_fifo_reset();
     gpio_set_level(DE_GPIO, 1); //transmit
-    uart_tx_chars(UART_PORT, frame, len); //fits into the TX FIFO (128 bytes)
+    for (size_t i = 0; (i < len) && (i < FIFO_SIZE); ++i)
+    {
+        UART_DEV.fifo.rw_byte = (uint8_t)frame[i];
+    }
 
-    while (uart->status.txfifo_cnt > 1u) { } //busy wait, about (len - 1) * 287 us (preemptible)
+    while (UART_DEV.status.txfifo_cnt > 1u) { } //busy wait, about (len - 1) * 287 us (preemptible)
     portENTER_CRITICAL();
-    while (uart->status.txfifo_cnt > 0u) { }
+    while (UART_DEV.status.txfifo_cnt > 0u) { }
     ets_delay_us(CHAR_TIME_US + 10u); //last character leaves the shift register (incl. stop bit)
     gpio_set_level(DE_GPIO, 0); //receive
     portEXIT_CRITICAL();
 
-    uart_flush_input(UART_PORT); //drop what was "received" while the receiver was disabled
+    rx_fifo_reset(); //drop what was "received" while the receiver was disabled
 }
 
 
@@ -85,11 +101,14 @@ static int recv_line(char * buffer, size_t size, uint32_t timeoutMs)
     buffer[0] = 0;
     while (true)
     {
-        const TickType_t elapsed = xTaskGetTickCount() - start;
-        if (elapsed >= timeout) return -1;
+        if ((xTaskGetTickCount() - start) >= timeout) return -1; //(also with a stream of garbage)
+        if (UART_DEV.status.rxfifo_cnt == 0u)
+        {
+            vTaskDelay(1); //poll the RX FIFO once per tick
+            continue;
+        }
 
-        uint8_t c;
-        if (uart_read_bytes(UART_PORT, &c, 1, timeout - elapsed) <= 0) continue;
+        const uint8_t c = UART_DEV.fifo.rw_byte;
         if (!started)
         {
             if ((c != '>') && (c != ':')) continue; //garbage before the answer
@@ -205,12 +224,16 @@ bool app_modbus_start(void)
     uartConfig.parity = UART_PARITY_EVEN;
     uartConfig.stop_bits = UART_STOP_BITS_1;
     uartConfig.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
-    if ((uart_param_config(UART_PORT, &uartConfig) != ESP_OK) ||
-        (uart_driver_install(UART_PORT, RX_BUFFER_SIZE, 0, 0, NULL, 0) != ESP_OK))
+    if (uart_param_config(UART_PORT, &uartConfig) != ESP_OK) //(registers only, no driver needed)
     {
         ESP_LOGE(TAG, "UART init failed");
         return false;
     }
+    UART_DEV.int_ena.val = 0;           //no interrupts (no driver installed; polling)
+    UART_DEV.int_clr.val = 0x1FFu;
+    UART_DEV.conf0.txfifo_rst = 1;      //drop what may be left from the boot loader
+    UART_DEV.conf0.txfifo_rst = 0;
+    rx_fifo_reset();
     PIN_FUNC_SELECT(PERIPHS_IO_MUX_U0TXD_U, FUNC_U0TXD); //GPIO1 back to UART0 TX (was a GPIO at HIGH, see app_main.c)
 
     queue = xQueueCreate(APP_MODBUS_QUEUE_LEN, sizeof(app_modbus_job_t *));
